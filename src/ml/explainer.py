@@ -232,17 +232,17 @@ def explain_batch_predictions(
         cls_idx = int(pred_indices[i])
         grade_str = class_labels[cls_idx]
         if grade_str in {"C", "D"}:
-            cause_txt = ", ".join(x["label"] for x in positives) or "nhiều chỉ số dưới chuẩn"
+            cause_txt = ", ".join(x["label"] for x in positives) or "một số chỉ số chưa đạt ngưỡng mục tiêu"
             help_txt = negatives[0]["label"] if negatives else ""
-            summary = f"AI xếp loại {grade_str} — Lý do chính bị hạ hạng: {cause_txt}."
+            summary = f"AI xếp loại {grade_str} — Yếu tố cần ưu tiên cải thiện: {cause_txt}."
             if help_txt:
-                summary += f" Điểm giữ lại: {help_txt}."
+                summary += f" Điểm tích cực đang giữ nhịp: {help_txt}."
         else:
-            pos_txt = ", ".join(x["label"] for x in positives) or "các chỉ số ổn định đều"
+            pos_txt = ", ".join(x["label"] for x in positives) or "các chỉ số ổn định đồng đều"
             neg_txt = negatives[0]["label"] if negatives else ""
-            summary = f"AI xếp loại {grade_str} — Nổi bật nhờ: {pos_txt}."
+            summary = f"AI xếp loại {grade_str} — Điểm mạnh nổi bật: {pos_txt}."
             if neg_txt:
-                summary += f" Cần chú ý thêm: {neg_txt}."
+                summary += f" Gợi ý tối ưu thêm: {neg_txt}."
         explanations.append(
             {
                 "top_factors": row_items[:top_k],

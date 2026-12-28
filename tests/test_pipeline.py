@@ -317,3 +317,277 @@ def test_company_scoped_retrain():
         assert data["total_records"] >= 500
         assert data["accuracy"] >= 0.80
         assert "hitl_weighted_records" in data
+
+
+def test_wave1_zero_tasks_rejected_on_save():
+    """A01: Không cho phép lưu phiếu đánh giá với 0 đầu việc chuyên môn."""
+    with TestClient(app) as client:
+        r = client.post(
+            "/predict/single",
+            json={
+                "ma_nv": "HC00001",
+                "ho_ten": "Hoàng Minh Hằng",
+                "thang": 3,
+                "nam": 2028,
+                "so_dau_viec_chuyen_mon": 0,
+                "save_to_db": True,
+            },
+        )
+        assert r.status_code == 422
+
+
+def test_wave1_workflow_state_machine_and_cycle_lock():
+    """A02: Kiểm tra State Machine hợp lệ, khóa trạng thái cuối và khóa kỳ khi đóng."""
+    from src.api.main import _load_cycle_config, _save_cycle_config
+    from src.db.database import EvaluationRecord, SessionLocal
+
+    orig_cycle = _load_cycle_config()
+    rec_id = None
+    try:
+        _save_cycle_config({**orig_cycle, "is_open": True})
+        with TestClient(app) as client:
+            r_sub = client.post(
+                "/predict/single",
+                json={
+                    "ma_nv": "HC00001",
+                    "ho_ten": "Hoàng Minh Hằng",
+                    "thang": 4,
+                    "nam": 2028,
+                    "diem_phan_1": 90.0,
+                    "diem_phan_2": 88.0,
+                    "diem_cbql": 88.4,
+                    "trang_thai_duyet": "Chờ kiểm tra",
+                    "save_to_db": True,
+                },
+            )
+            assert r_sub.status_code == 200
+            rec_id = r_sub.json()["saved_id"]
+
+            # Bước nhảy không hợp lệ: Chờ kiểm tra -> Đã đưa vào tổng hợp phải trả 422
+            r_bad = client.patch(
+                f"/forms/{rec_id}/workflow",
+                json={"trang_thai_moi": "Đã đưa vào tổng hợp", "vai_tro": "CBQL"},
+            )
+            assert r_bad.status_code == 422
+
+            # Khi kỳ bị đóng -> workflow phải trả 403
+            _save_cycle_config({**orig_cycle, "is_open": False})
+            r_closed = client.patch(
+                f"/forms/{rec_id}/workflow",
+                json={"trang_thai_moi": "Đã xác nhận", "vai_tro": "CBQL"},
+            )
+            assert r_closed.status_code == 403
+
+            # Mở lại kỳ -> duyệt tới trạng thái cuối "Đã đưa vào tổng hợp" -> sửa lại phải trả 409
+            _save_cycle_config({**orig_cycle, "is_open": True})
+            r_ok1 = client.patch(
+                f"/forms/{rec_id}/workflow",
+                json={"trang_thai_moi": "Đã xác nhận", "vai_tro": "CBQL"},
+            )
+            assert r_ok1.status_code == 200
+            r_ok2 = client.patch(
+                f"/forms/{rec_id}/workflow",
+                json={"trang_thai_moi": "Đã đưa vào tổng hợp", "vai_tro": "HR"},
+            )
+            assert r_ok2.status_code == 200
+            r_final = client.patch(
+                f"/forms/{rec_id}/workflow",
+                json={"trang_thai_moi": "Trả lại", "vai_tro": "CBQL"},
+            )
+            assert r_final.status_code == 409
+    finally:
+        _save_cycle_config(orig_cycle)
+        if rec_id is not None:
+            with SessionLocal() as db:
+                db.query(EvaluationRecord).filter(EvaluationRecord.id == rec_id).delete()
+                db.commit()
+
+
+def test_wave1_rescore_updates_shap_and_syncs_scores():
+    """A02 + A05: Khi Quản lý chấm lại diem_cbql, phải đồng bộ diem_phan_2, diem_truyen_thong, SHAP trong DB và invalidate cache."""
+    from src.api.main import state
+    from src.db.database import EvaluationRecord, SessionLocal
+
+    rec_id = None
+    try:
+        with TestClient(app) as client:
+            r_sub = client.post(
+                "/predict/single",
+                json={
+                    "ma_nv": "EN00002",
+                    "ho_ten": "Phan Thanh Dung",
+                    "thang": 5,
+                    "nam": 2028,
+                    "diem_phan_1": 90.0,
+                    "diem_phan_2": 90.0,
+                    "diem_cbql": 90.0,
+                    "ty_le_hoan_thanh_kpi": 95.0,
+                    "ty_le_tre_han": 5.0,
+                    "trang_thai_duyet": "Chờ kiểm tra",
+                    "save_to_db": True,
+                },
+            )
+            assert r_sub.status_code == 200
+            rec_id = r_sub.json()["saved_id"]
+            v_before = state.model_version
+
+            # CBQL hạ điểm trực tiếp xuống 68.0 mà không gửi diem_phan_2
+            r_wf = client.patch(
+                f"/forms/{rec_id}/workflow",
+                json={
+                    "trang_thai_moi": "Đã xác nhận",
+                    "vai_tro": "CBQL",
+                    "diem_cbql": 68.0,
+                    "ghi_chu": "Điều chỉnh sát thực tế",
+                },
+            )
+            assert r_wf.status_code == 200
+            body = r_wf.json()
+            assert body["diem_cbql"] == 68.0
+            assert abs(body["diem_truyen_thong"] - 68.0) <= 0.1
+            assert body["shap_summary_vi"]
+            assert state.model_version > v_before
+
+            with SessionLocal() as db:
+                row = db.query(EvaluationRecord).filter(EvaluationRecord.id == rec_id).first()
+                assert row is not None
+                assert isinstance(row.canh_bao_phong_do, bool)
+                assert row.shap_summary_vi == body["shap_summary_vi"]
+    finally:
+        if rec_id is not None:
+            with SessionLocal() as db:
+                db.query(EvaluationRecord).filter(EvaluationRecord.id == rec_id).delete()
+                db.commit()
+
+
+def test_wave1_rbac_enforcement_and_employee_isolation():
+    """A11: Kiểm tra chặn RBAC 403 cho Nhân viên và cô lập chỉ đọc đúng dữ liệu cá nhân."""
+    with TestClient(app) as client:
+        emp_headers = {"X-User-Role": "employee", "X-User-MaNv": "HC00001"}
+        mgr_headers = {"X-User-Role": "manager", "X-User-MaNv": "MGR01"}
+
+        # Nhân viên không được gọi API quản trị / HR / Manager
+        assert client.get("/audit-logs", headers=emp_headers).status_code == 403
+        assert client.delete("/records/999999", headers=emp_headers).status_code == 403
+        assert client.post("/model/retrain", json={"don_vi": "Tất cả"}, headers=emp_headers).status_code == 403
+        assert client.get("/commitments/summary", headers=emp_headers).status_code == 403
+        assert client.put("/employees/EN00002", json={"ma_nv": "EN00002", "ho_ten": "X", "don_vi": "A", "phong_ban": "B"}, headers=emp_headers).status_code == 403
+
+        # Quản lý không được xóa bản ghi hoặc xem Audit Log của HR
+        assert client.get("/audit-logs", headers=mgr_headers).status_code == 403
+        assert client.delete("/records/999999", headers=mgr_headers).status_code == 403
+
+        # Nhân viên gọi GET /records (kể cả cố truyền ma_nv khác) chỉ nhận được đúng hồ sơ của mình
+        r_rec = client.get("/records?ma_nv=EN00002&limit=50", headers=emp_headers)
+        assert r_rec.status_code == 200
+        rows = r_rec.json()
+        assert len(rows) > 0
+        assert all(r["ma_nv"] == "HC00001" for r in rows)
+
+        # Nhân viên gọi GET /employees chỉ nhận được đúng hồ sơ của mình
+        r_emp = client.get("/employees", headers=emp_headers)
+        assert r_emp.status_code == 200
+        assert len(r_emp.json()) == 1 and r_emp.json()[0]["ma_nv"] == "HC00001"
+
+
+def test_wave1_commitments_orphan_check_and_multi_company_summary():
+    """A06 + A07: Chặn tạo cam kết cho mã NV không tồn tại & tách phòng ban theo (don_vi, phong_ban)."""
+    with TestClient(app) as client:
+        r_orphan = client.post(
+            "/commitments",
+            json={"ma_nv": "KHONG_TON_TAI_999", "ho_ten": "Ghost"},
+        )
+        assert r_orphan.status_code == 404
+
+        r_sum = client.get("/commitments/summary?don_vi=Công ty CPĐT Hacom Holdings")
+        assert r_sum.status_code == 200
+        depts = r_sum.json()["departments"]
+        assert len(depts) > 0
+        assert all(d["don_vi"] == "Công ty CPĐT Hacom Holdings" for d in depts)
+
+
+def test_wave1_whatif_cache_isolation():
+    """A08: Mô phỏng What-If (SIM001) đi vào cache_sim riêng, không làm bẩn cache_single của hồ sơ thật."""
+    from src.api.main import state
+
+    with TestClient(app) as client:
+        client.post("/predict/single", json={"ma_nv": "SIM001", "ho_ten": "WhatIf", "save_to_db": False})
+        assert len(state.cache_sim) >= 1
+        assert all(":sim:" in k for k in state.cache_sim.keys())
+
+
+def test_wave2_batch_csv_utf8_bom_and_422_validation():
+    """A09: Batch CSV xử lý tốt UTF-8 BOM từ Excel và trả HTTP 422 rõ ràng khi thiếu cột / NaN / sai kiểu."""
+    with TestClient(app) as client:
+        # 1. File CSV có UTF-8 BOM + cột hợp lệ → 200 OK
+        csv_bom = (
+            "\ufeffma_nv,ho_ten,diem_phan_1,diem_phan_2,ty_le_hoan_thanh_kpi,ty_le_tre_han,diem_cbql\n"
+            "BOM01,Nguyễn Văn BOM,88,90,92,5,89.6\n"
+        ).encode("utf-8")
+        r_ok = client.post("/predict/batch", files={"file": ("bom.csv", csv_bom, "text/csv")})
+        assert r_ok.status_code == 200
+        assert r_ok.json()["total_employees"] == 1
+
+        # 2. Thiếu cột bắt buộc → 422
+        csv_missing = b"ma_nv,diem_phan_1\nNV1,80\n"
+        r_miss = client.post("/predict/batch", files={"file": ("miss.csv", csv_missing, "text/csv")})
+        assert r_miss.status_code == 422
+
+        # 3. Giá trị NaN / chuỗi sai kiểu số trong cột bắt buộc → 422 (không crash 500)
+        csv_nan = (
+            "ma_nv,diem_phan_1,diem_phan_2,ty_le_hoan_thanh_kpi,ty_le_tre_han,diem_cbql\n"
+            "NV1,abc,90,92,5,89.6\n"
+        ).encode("utf-8")
+        r_nan = client.post("/predict/batch", files={"file": ("nan.csv", csv_nan, "text/csv")})
+        assert r_nan.status_code == 422
+
+        # 4. File CSV rỗng → 422
+        r_empty = client.post("/predict/batch", files={"file": ("empty.csv", b"", "text/csv")})
+        assert r_empty.status_code == 422
+
+
+def test_wave2_arena_csv_422_edge_cases():
+    """A09: Arena CSV báo 422 rõ ràng với file ít dòng hoặc lớp chỉ có 1 mẫu."""
+    with TestClient(app) as client:
+        csv_small = b"f1,f2,target\n1,2,A\n3,4,B\n"
+        r_small = client.post("/model/arena-csv", files={"file": ("small.csv", csv_small, "text/csv")})
+        assert r_small.status_code == 422
+
+        rows = ["f1,f2,target"] + [f"{i},{i*2},A" for i in range(44)] + ["99,198,RARE_ONE"]
+        r_rare = client.post(
+            "/model/arena-csv",
+            files={"file": ("rare.csv", ("\n".join(rows)).encode("utf-8"), "text/csv")},
+        )
+        assert r_rare.status_code == 422
+
+
+def test_wave2_llm_copilot_header_key_and_fast_fallback(monkeypatch):
+    """A10: Gemini API key gửi qua header x-goog-api-key (không lộ trên URL) và fallback mượt khi lỗi mạng."""
+    from src.assistant import copilot
+    captured = {}
+
+    def fake_post(url, headers=None, json=None, timeout=None):
+        captured["url"] = url
+        captured["headers"] = headers or {}
+        captured["timeout"] = timeout
+        raise RuntimeError("Simulated timeout")
+
+    monkeypatch.setattr(copilot.httpx, "post", fake_post)
+    sample_records = [
+        {
+            "ma_nv": "HC00001",
+            "ho_ten": "Test User",
+            "nam": 2026,
+            "thang": 12,
+            "diem_cbql": 88.0,
+            "ty_le_hoan_thanh_kpi": 90.0,
+            "ty_le_tre_han": 8.0,
+            "xep_loai_ai": "A",
+            "xep_loai_truyen_thong": "A",
+            "canh_bao_phong_do": False,
+        }
+    ]
+    res = copilot.answer_hr_question("Tổng hợp hồ sơ", sample_records, api_key="SECRET_TEST_KEY")
+    assert res["mode"] == "offline_fallback"
+    assert "SECRET_TEST_KEY" not in captured["url"]
+    assert captured["headers"].get("x-goog-api-key") == "SECRET_TEST_KEY"

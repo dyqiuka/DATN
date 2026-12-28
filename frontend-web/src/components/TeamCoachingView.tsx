@@ -247,7 +247,7 @@ export default function TeamCoachingView() {
           onClick={() => setOnlyNeedUpgrade(true)}
           className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition flex items-center gap-2 cursor-pointer ${
             onlyNeedUpgrade
-              ? "bg-gradient-to-r from-indigo-600 to-blue-600 text-white shadow-sm"
+              ? "bg-blue-600 text-white"
               : "bg-white/90 text-slate-600 border border-slate-200/80 hover:border-indigo-200"
           }`}
         >
@@ -266,7 +266,7 @@ export default function TeamCoachingView() {
           onClick={() => setOnlyNeedUpgrade(false)}
           className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition flex items-center gap-2 cursor-pointer ${
             !onlyNeedUpgrade
-              ? "bg-gradient-to-r from-indigo-600 to-blue-600 text-white shadow-sm"
+              ? "bg-blue-600 text-white"
               : "bg-white/90 text-slate-600 border border-slate-200/80 hover:border-indigo-200"
           }`}
         >
@@ -554,7 +554,7 @@ export default function TeamCoachingView() {
                   </div>
                   <button
                     onClick={copyCoachingPlan}
-                    className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-500 hover:to-blue-500 text-white text-xs font-semibold shadow-sm transition cursor-pointer"
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition cursor-pointer"
                   >
                     {copied ? (
                       <>

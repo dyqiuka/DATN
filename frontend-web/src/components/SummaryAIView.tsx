@@ -30,6 +30,7 @@ export default function SummaryAIView() {
   const [liveDbShap, setLiveDbShap] = useState<any>(null);
 
   const [batchData, setBatchData] = useState<any>(null);
+  const [batchErr, setBatchErr] = useState<string | null>(null);
   const [selectedIdx, setSelectedIdx] = useState(0);
   const [batchLoading, setBatchLoading] = useState(false);
   const [batchSearch, setBatchSearch] = useState("");
@@ -102,6 +103,7 @@ export default function SummaryAIView() {
 
   useEffect(() => {
     if (tab !== "whatif") return;
+    const ctrl = new AbortController();
     const timer = setTimeout(async () => {
       setSimLoading(true);
       try {
@@ -114,19 +116,28 @@ export default function SummaryAIView() {
           save_to_db: false,
         };
         const [pred, cf] = await Promise.all([
-          api.predictSingle(payload),
-          api.predictCounterfactual(payload),
+          api.predictSingle(payload, ctrl.signal),
+          api.predictCounterfactual(payload, ctrl.signal),
         ]);
-        setSimRes(pred);
-        setSimCf(cf);
+        if (!ctrl.signal.aborted) {
+          setSimRes(pred);
+          setSimCf(cf);
+        }
+      } catch (e: any) {
+        if (e?.name !== "AbortError") {
+          setSimRes(null);
+        }
       } finally {
-        setSimLoading(false);
+        if (!ctrl.signal.aborted) setSimLoading(false);
       }
-    }, 120);
-    return () => clearTimeout(timer);
+    }, 250);
+    return () => {
+      clearTimeout(timer);
+      ctrl.abort();
+    };
   }, [tab, sim, simSourceEmp]);
 
-  const fetchDb = async () => {
+  const fetchDb = async (signal?: AbortSignal) => {
     setLoading(true);
     try {
       const params: Record<string, any> = { limit: 300 };
@@ -134,22 +145,36 @@ export default function SummaryAIView() {
       if (thang !== "Tất cả") params.thang = Number(thang);
       if (gradeAi !== "Tất cả") params.xep_loai_ai = gradeAi;
       if (onlyWarn) params.canh_bao = true;
-      const data = await api.listRecords(params);
+      const data = await api.listRecords(params, signal);
+      if (signal?.aborted) return;
       setRecords(data);
       if (data.length > 0) {
         setSelectedDbRow(data[0]);
-        api.predictSingle({ ...data[0], save_to_db: false }).then(setLiveDbShap).catch(() => setLiveDbShap(null));
+        api
+          .predictSingle({ ...data[0], save_to_db: false }, signal)
+          .then((res) => {
+            if (!signal?.aborted) setLiveDbShap(res);
+          })
+          .catch(() => {
+            if (!signal?.aborted) setLiveDbShap(null);
+          });
       } else {
         setSelectedDbRow(null);
         setLiveDbShap(null);
       }
+    } catch (e: any) {
+      if (e?.name !== "AbortError") {
+        setRecords([]);
+      }
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchDb();
+    const ctrl = new AbortController();
+    fetchDb(ctrl.signal);
+    return () => ctrl.abort();
   }, [donVi, thang, gradeAi, onlyWarn]);
 
   const exportCsv = (rows: any[], filename: string) => {
@@ -170,6 +195,7 @@ export default function SummaryAIView() {
 
   const runBatchFromDb = async () => {
     setBatchLoading(true);
+    setBatchErr(null);
     try {
       const res = await api.predictBatchDb({
         don_vi: batchSrcUnit,
@@ -180,6 +206,8 @@ export default function SummaryAIView() {
       setBatchUnit("ALL");
       setBatchGrade("ALL");
       setBatchQuickFilter("all");
+    } catch (e: any) {
+      setBatchErr(e?.message || "Không thể chạy phân tích hàng loạt.");
     } finally {
       setBatchLoading(false);
     }
@@ -187,10 +215,13 @@ export default function SummaryAIView() {
 
   const runDemo200 = async () => {
     setBatchLoading(true);
+    setBatchErr(null);
     try {
       const res = await api.predictDemo200();
       setBatchData(res);
       setSelectedIdx(0);
+    } catch (e: any) {
+      setBatchErr(e?.message || "Không thể chạy dữ liệu mẫu.");
     } finally {
       setBatchLoading(false);
     }
@@ -200,11 +231,18 @@ export default function SummaryAIView() {
     const file = e.target.files?.[0];
     if (!file) return;
     setBatchLoading(true);
+    setBatchErr(null);
     try {
       const res = await api.predictBatchCsv(file);
       setBatchData(res);
       setSelectedIdx(0);
+      setBatchUnit("ALL");
+      setBatchGrade("ALL");
+      setBatchQuickFilter("all");
+    } catch (err: any) {
+      setBatchErr(err?.message || "Tệp CSV không hợp lệ. Vui lòng kiểm tra lại định dạng và các cột bắt buộc.");
     } finally {
+      e.target.value = "";
       setBatchLoading(false);
     }
   };
@@ -717,12 +755,12 @@ export default function SummaryAIView() {
                         </span>
                       )}
                       {liveDbShap.result.is_anomaly ? (
-                        <span className="inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-semibold bg-rose-100 border border-rose-200 text-rose-800">
-                          ⚠️ Điểm bất thường ({liveDbShap.result.anomaly_score}%)
+                        <span className="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-semibold bg-amber-50 border border-amber-200 text-amber-800">
+                          Cần rà soát nhất quán ({liveDbShap.result.anomaly_score}%)
                         </span>
                       ) : (
-                        <span className="inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-medium bg-emerald-50 border border-emerald-200 text-emerald-700">
-                          ✅ Chấm điểm nhất quán
+                        <span className="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-medium bg-emerald-50 border border-emerald-200 text-emerald-700">
+                          Chấm điểm nhất quán
                         </span>
                       )}
                     </div>
@@ -796,7 +834,7 @@ export default function SummaryAIView() {
               <button
                 onClick={runBatchFromDb}
                 disabled={batchLoading}
-                className="flex items-center gap-2 bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-500 hover:to-blue-500 text-white px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold shadow-sm transition cursor-pointer"
+                className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold transition cursor-pointer"
               >
                 <Play className="w-4 h-4" />
                 {batchLoading ? "Đang chạy AI + SHAP..." : "Chạy AI trên dữ liệu Công ty"}
@@ -818,6 +856,19 @@ export default function SummaryAIView() {
               </button>
             )}
           </div>
+
+          {batchErr && (
+            <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-800 flex items-center justify-between gap-3">
+              <span>{batchErr}</span>
+              <button
+                type="button"
+                onClick={() => setBatchErr(null)}
+                className="text-rose-600 hover:text-rose-800 font-semibold shrink-0 cursor-pointer"
+              >
+                Đóng
+              </button>
+            </div>
+          )}
 
           {batchData && (
             <>
@@ -1001,7 +1052,7 @@ export default function SummaryAIView() {
                         }}
                         className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition cursor-pointer ${
                           active
-                            ? "bg-gradient-to-r from-indigo-600 to-blue-600 text-white border-indigo-600 shadow-sm"
+                            ? "bg-blue-600 text-white border-blue-600"
                             : "bg-white text-slate-600 border-slate-200 hover:border-indigo-200"
                         }`}
                       >
@@ -1358,9 +1409,9 @@ export default function SummaryAIView() {
                     <div className="text-xs text-slate-500">Kiểm tra bất thường</div>
                     <div className="mt-1">
                       {simRes.result.is_anomaly ? (
-                        <span className="text-xs font-bold text-rose-700">⚠️ Bất thường ({simRes.result.anomaly_score}%)</span>
+                        <span className="text-xs font-semibold text-amber-700">Cần rà soát nhất quán ({simRes.result.anomaly_score}%)</span>
                       ) : (
-                        <span className="text-xs font-semibold text-emerald-700">✅ Nhất quán</span>
+                        <span className="text-xs font-semibold text-emerald-700">Nhất quán</span>
                       )}
                     </div>
                   </div>
@@ -1396,11 +1447,11 @@ export default function SummaryAIView() {
         typeof document !== "undefined" &&
         createPortal(
           <div
-            className="fixed inset-0 z-[100] bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4"
+            className="print-modal-backdrop fixed inset-0 z-[100] bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4"
             onClick={() => setDetailModal(null)}
           >
             <div
-              className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden"
+              className="print-sheet bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden"
               onClick={(e) => e.stopPropagation()}
             >
               {/* Header trắng gọn gàng */}
@@ -1422,7 +1473,7 @@ export default function SummaryAIView() {
                   </p>
                 </div>
 
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="no-print flex items-center gap-2 shrink-0">
                   <button
                     type="button"
                     onClick={() => {

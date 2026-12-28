@@ -17,6 +17,7 @@ import {
   X,
 } from "lucide-react";
 import { api } from "@/lib/api";
+import { comparePeriodAsc } from "@/lib/types";
 import ShapBarChart from "./ShapBarChart";
 
 function gradeFromScore(score: number, hasDiscipline = false) {
@@ -149,7 +150,7 @@ export default function EvaluationFormView() {
 
   useEffect(() => {
     Promise.all([
-      api.getCycle().catch(() => ({ is_open: true })),
+      api.getCycle().catch(() => ({ is_open: true, thang: 12, nam: 2026, from_day: 28, to_day: 18, note: "" })),
       api.listEmployees(),
       api.listCriteria(true),
       api.listRecords({ limit: 3000 }),
@@ -214,7 +215,7 @@ export default function EvaluationFormView() {
     if (!selectedMaNv || !allRecords.length) return;
     const empHist = allRecords
       .filter((r) => r.ma_nv === selectedMaNv)
-      .sort((a, b) => a.thang - b.thang);
+      .sort(comparePeriodAsc);
     if (empHist.length > 0) {
       setDiemKyTruoc(empHist[empHist.length - 1].diem_cbql);
     }
@@ -244,14 +245,14 @@ export default function EvaluationFormView() {
           (4 * totalW2)) *
           10000
       ) / 100
-    : 80;
+    : 0;
   const diemP2Ql = tasks.length
     ? Math.round(
         (tasks.reduce((s, t) => s + Number(t.trong_so) * Number(t.diem_cbql), 0) /
           (4 * totalW2)) *
           10000
       ) / 100
-    : 80;
+    : 0;
   const tyLeTreHan = tasks.length
     ? Math.round((tasks.filter((t) => t.tre_han).length / tasks.length) * 10000) / 100
     : 0;
@@ -263,6 +264,10 @@ export default function EvaluationFormView() {
 
   const handleSubmit = async () => {
     if (!emp || !isCycleOpen) return;
+    if (tasks.length === 0) {
+      setErrMsg("Vui lòng kê khai tối thiểu 1 đầu việc chuyên môn (Phần II) trước khi lưu phiếu.");
+      return;
+    }
     setSaving(true);
     setErrMsg(null);
     setResult(null);
@@ -283,7 +288,7 @@ export default function EvaluationFormView() {
         so_ngay_di_muon: diMuon,
         so_ngay_nghi_khong_phep: nghiKp,
         vi_pham_ky_luat: viPham ? 1 : 0,
-        so_dau_viec_chuyen_mon: Math.max(1, tasks.length),
+        so_dau_viec_chuyen_mon: tasks.length,
         gio_dao_tao: gioDaoTao,
         diem_tu_danh_gia: diemTuTong,
         diem_nguoi_kiem_tra: diemQlTong,
@@ -1018,7 +1023,7 @@ export default function EvaluationFormView() {
           <button
             onClick={handleSubmit}
             disabled={saving || !isCycleOpen}
-            className="flex items-center gap-2 bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-500 hover:to-blue-500 disabled:opacity-50 disabled:cursor-not-allowed text-white px-6 py-2.5 rounded-xl text-sm font-semibold shadow-sm transition cursor-pointer"
+            className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed text-white px-6 py-2.5 rounded-lg text-sm font-semibold transition cursor-pointer"
           >
             {isCycleOpen ? <Save className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
             {!isCycleOpen

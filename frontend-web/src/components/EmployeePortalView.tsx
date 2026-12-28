@@ -7,6 +7,8 @@ import {
   Award,
   CalendarClock,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Copy,
   Lock,
   Plus,
@@ -21,6 +23,7 @@ import {
 } from "lucide-react";
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { api } from "@/lib/api";
+import { comparePeriodAsc, periodKey } from "@/lib/types";
 import ShapBarChart from "./ShapBarChart";
 
 const RATING_BUTTONS = [
@@ -73,6 +76,7 @@ export default function EmployeePortalView({ loggedInMaNv = "HC00001" }: { logge
   const [myCommitments, setMyCommitments] = useState<any[]>([]);
   const [savingCommit, setSavingCommit] = useState(false);
   const [commitMsg, setCommitMsg] = useState<string | null>(null);
+  const [showShapDetail, setShowShapDetail] = useState(false);
 
   useEffect(() => {
     Promise.all([api.listEmployees(), api.listCriteria(true), api.getCycle().catch(() => null)]).then(([emps, crits, cyc]) => {
@@ -87,8 +91,8 @@ export default function EmployeePortalView({ loggedInMaNv = "HC00001" }: { logge
   }, []);
 
   const loadMyRecords = async (id: string) => {
-    const all = await api.listRecords({ limit: 3000 });
-    const mine = all.filter((r) => r.ma_nv === id).sort((a, b) => a.thang - b.thang);
+    const all = await api.listRecords({ ma_nv: id, limit: 300 });
+    const mine = all.filter((r) => r.ma_nv === id).sort(comparePeriodAsc);
     setMyHistory(mine);
     if (mine.length > 0) {
       const lt = mine[mine.length - 1];
@@ -168,11 +172,12 @@ export default function EmployeePortalView({ loggedInMaNv = "HC00001" }: { logge
   const emp = employees.find((e) => e.ma_nv === maNv);
   const latest = myHistory.length > 0 ? myHistory[myHistory.length - 1] : null;
   const chartHistory = Object.values(
-    myHistory.reduce((acc: Record<number, any>, r: any) => {
-      if (!acc[r.thang] || r.id > acc[r.thang].id) acc[r.thang] = r;
+    myHistory.reduce((acc: Record<string, any>, r: any) => {
+      const k = periodKey(r);
+      if (!acc[k] || r.id > acc[k].id) acc[k] = r;
       return acc;
     }, {})
-  ).sort((a: any, b: any) => a.thang - b.thang);
+  ).sort(comparePeriodAsc);
 
   const badges: string[] = [];
   if (latest?.xep_loai_ai === "A") badges.push("🏆 Đạt chuẩn Loại A");
@@ -181,14 +186,15 @@ export default function EmployeePortalView({ loggedInMaNv = "HC00001" }: { logge
   if (myHistory.reduce((s, r) => s + (r.gio_dao_tao || 0), 0) >= 60) badges.push("📚 Tích cực học tập");
   if (badges.length === 0) badges.push("🌱 Đang phát triển");
 
-  // Live preview calculation for Quick 60s tab
+  // Live preview calculation for Quick 60s tab (đồng bộ công thức 2 chữ số thập phân & 0 đầu việc = 0%)
   const w1 = criteria.reduce((s, c) => s + c.trong_so, 0) || 1;
-  const previewP1 = Math.round((criteria.reduce((s, c) => s + c.trong_so * (p1Ratings[c.id] ?? 4), 0) / (4 * w1)) * 1000) / 10;
+  const previewP1 =
+    Math.round((criteria.reduce((s, c) => s + c.trong_so * (p1Ratings[c.id] ?? 4), 0) / (4 * w1)) * 10000) / 100;
   const w2 = tasks.reduce((s, t) => s + Number(t.trong_so || 1), 0) || 1;
   const previewP2 = tasks.length
-    ? Math.round((tasks.reduce((s, t) => s + Number(t.trong_so) * Number(t.diem_tu_cham), 0) / (4 * w2)) * 1000) / 10
-    : 85;
-  const previewTotal = Math.round((0.2 * previewP1 + 0.8 * previewP2) * 10) / 10;
+    ? Math.round((tasks.reduce((s, t) => s + Number(t.trong_so) * Number(t.diem_tu_cham), 0) / (4 * w2)) * 10000) / 100
+    : 0;
+  const previewTotal = Math.round((0.2 * previewP1 + 0.8 * previewP2) * 100) / 100;
 
   const inheritLastMonthTasks = () => {
     setTasks([
@@ -200,10 +206,14 @@ export default function EmployeePortalView({ loggedInMaNv = "HC00001" }: { logge
 
   const handleQuickSubmit = async () => {
     if (!emp) return;
+    if (tasks.length === 0) {
+      setSubmitErr("Vui lòng kê khai tối thiểu 1 đầu việc chuyên môn (Phần II) trước khi nộp phiếu.");
+      return;
+    }
     setSubmitting(true);
     setSubmitErr(null);
     try {
-      const treHan = tasks.length ? Math.round((tasks.filter((t) => t.tre_han).length / tasks.length) * 10000) / 100 : 0;
+      const treHan = Math.round((tasks.filter((t) => t.tre_han).length / tasks.length) * 10000) / 100;
       const res = await api.predictSingle({
         ma_nv: emp.ma_nv,
         ho_ten: emp.ho_ten,
@@ -220,7 +230,7 @@ export default function EmployeePortalView({ loggedInMaNv = "HC00001" }: { logge
         so_ngay_di_muon: 0,
         so_ngay_nghi_khong_phep: 0,
         vi_pham_ky_luat: 0,
-        so_dau_viec_chuyen_mon: Math.max(1, tasks.length),
+        so_dau_viec_chuyen_mon: tasks.length,
         gio_dao_tao: 8,
         diem_tu_danh_gia: previewTotal,
         diem_nguoi_kiem_tra: previewTotal,
@@ -257,48 +267,45 @@ export default function EmployeePortalView({ loggedInMaNv = "HC00001" }: { logge
 
   return (
     <div className="space-y-6">
-      {/* Apple-style Layered Hero Banner */}
-      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-slate-900 via-indigo-950 to-blue-950 text-white p-6 sm:p-7 shadow-lg shadow-indigo-950/15">
-        <div className="absolute -top-24 -right-16 w-72 h-72 rounded-full bg-indigo-500/25 blur-3xl pointer-events-none" />
-        <div className="absolute -bottom-24 left-1/3 w-72 h-72 rounded-full bg-sky-400/15 blur-3xl pointer-events-none" />
-
-        <div className="relative z-10 flex flex-wrap items-center justify-between gap-6">
-          <div className="space-y-2.5">
-            <div className={`inline-flex items-center gap-2 px-3 py-1 rounded-full border text-[11px] font-semibold tracking-wide ${
+      {/* Calm B2B SaaS Profile Header Card */}
+      <div className="bg-white border border-slate-200 rounded-xl p-6">
+        <div className="flex flex-wrap items-center justify-between gap-5">
+          <div className="space-y-2">
+            <div className={`inline-flex items-center gap-2 px-2.5 py-1 rounded-md border text-xs font-medium ${
               cycle.is_open
-                ? "bg-emerald-400/15 border-emerald-300/30 text-emerald-200"
-                : "bg-rose-400/20 border-rose-300/30 text-rose-200"
+                ? "bg-emerald-50 border-emerald-200 text-emerald-700"
+                : "bg-rose-50 border-rose-200 text-rose-700"
             }`}>
               {cycle.is_open ? <CalendarClock className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
               {cycle.is_open
-                ? `ĐANG MỞ ĐỢT THÁNG ${cycle.thang}/${cycle.nam} · Hạn nộp: ${cycle.from_day}/${cycle.thang === 1 ? 12 : cycle.thang - 1} – ${cycle.to_day}/${cycle.thang}`
-                : `KỲ ĐÁNH GIÁ THÁNG ${cycle.thang}/${cycle.nam} HIỆN ĐANG ĐÓNG`}
+                ? `Kỳ đánh giá Tháng ${cycle.thang}/${cycle.nam} đang mở · Hạn nộp ${cycle.from_day}/${cycle.thang === 1 ? 12 : cycle.thang - 1} – ${cycle.to_day}/${cycle.thang}`
+                : `Kỳ đánh giá Tháng ${cycle.thang}/${cycle.nam} hiện đang đóng`}
             </div>
-            <h1 className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight">
-              Xin chào, {emp?.ho_ten || "Nhân sự"}!
+            <h1 className="font-display text-2xl font-bold text-slate-900 tracking-tight">
+              Xin chào, {emp?.ho_ten || "Nhân sự"}
             </h1>
-            <p className="text-sm text-slate-300">
-              {emp?.chuc_danh} · {emp?.phong_ban} · {emp?.don_vi}
+            <p className="text-sm text-slate-600">
+              {emp?.chuc_danh || emp?.cap_bac} · {emp?.phong_ban} · {emp?.don_vi}
             </p>
-            <div className="flex flex-wrap gap-2 pt-1">
+            <div className="flex flex-wrap gap-1.5 pt-0.5">
               {badges.map((b) => (
-                <span key={b} className="bg-white/10 border border-white/15 backdrop-blur-sm px-3 py-1 rounded-full text-xs font-medium text-white/95">
+                <span key={b} className="bg-slate-50 border border-slate-200 px-2.5 py-0.5 rounded-md text-xs font-medium text-slate-700">
                   {b}
                 </span>
               ))}
             </div>
           </div>
 
-          {/* Grade Ring + Employee Meta */}
-          <div className="flex items-center gap-4 bg-white/[0.08] border border-white/15 backdrop-blur-md rounded-2xl p-4">
-            <div className={`w-14 h-14 rounded-2xl bg-gradient-to-br ${GRADE_RING[currentGrade] || GRADE_RING.A} flex flex-col items-center justify-center shadow-inner shrink-0`}>
-              <span className="text-[10px] font-bold uppercase opacity-75 leading-none">AI</span>
-              <span className="font-display text-2xl font-black leading-tight">{currentGrade}</span>
+          {/* Grade Summary Pill */}
+          <div className="flex items-center gap-4 bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 tabular-nums">
+            <div className={`w-12 h-12 rounded-lg border flex flex-col items-center justify-center shrink-0 ${GRADE_BADGE[currentGrade] || GRADE_BADGE.A}`}>
+              <span className="text-[10px] font-semibold uppercase leading-none opacity-80">Loại</span>
+              <span className="font-display text-xl font-bold leading-tight">{currentGrade}</span>
             </div>
             <div className="text-right">
-              <div className="text-[11px] text-slate-300">Mã nhân viên</div>
-              <div className="text-base font-bold font-mono tracking-tight">{maNv}</div>
-              <div className="text-[11px] text-slate-300 mt-0.5">CBQL: {emp?.cbql_truc_tiep || "Đoàn Xuân Thủy"}</div>
+              <div className="text-[11px] text-slate-500">Mã nhân viên</div>
+              <div className="text-sm font-bold font-mono text-slate-900">{maNv}</div>
+              <div className="text-[11px] text-slate-500 mt-0.5">CBQL: {emp?.cbql_truc_tiep || emp?.cbql || "Đoàn Xuân Thủy"}</div>
             </div>
           </div>
         </div>
@@ -355,10 +362,10 @@ export default function EmployeePortalView({ loggedInMaNv = "HC00001" }: { logge
           )}
           {/* 4-Card KPI Bento Strip */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="apple-card apple-card-hover rounded-2xl p-4 space-y-1.5">
+            <div className="apple-card p-5 space-y-1.5 tabular-nums">
               <div className="flex items-center justify-between text-xs text-slate-500 font-medium">
-                <span>Xếp loại AI (T{latest?.thang || 12}/2026)</span>
-                <Award className="w-4 h-4 text-indigo-500" />
+                <span>Xếp loại hiện tại (T{latest?.thang || 12}/{latest?.nam || 2026})</span>
+                <Award className="w-4 h-4 text-blue-600" />
               </div>
               <div className="flex items-baseline gap-2">
                 <span className="font-display text-2xl font-extrabold text-slate-900">Loại {currentGrade}</span>
@@ -489,24 +496,24 @@ export default function EmployeePortalView({ loggedInMaNv = "HC00001" }: { logge
                 const stepsToShow: string[] = activePlan?.changes || counterfactual?.changes || [];
 
                 return (
-                  <div className="apple-card rounded-2xl p-5 flex-1 flex flex-col justify-between bg-gradient-to-br from-amber-50/80 via-white to-orange-50/40 border-amber-200/70">
+                  <div className="bg-white border border-slate-200 rounded-xl p-5 flex-1 flex flex-col justify-between">
                     <div className="space-y-3">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="inline-flex items-center gap-2 font-display text-sm font-bold text-amber-950">
-                          <span className="w-7 h-7 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center">
+                        <span className="inline-flex items-center gap-2 font-display text-sm font-bold text-slate-900">
+                          <span className="w-7 h-7 rounded-lg bg-sky-50 border border-sky-200 text-sky-700 flex items-center justify-center">
                             <Sparkles className="w-4 h-4" />
                           </span>
-                          Gợi ý lộ trình nâng hạng
+                          Lộ trình cải thiện & nâng hạng
                         </span>
                         {plansForGrade.length > 1 && (
                           <button
                             type="button"
                             onClick={() => setPlanIdx((prev) => (prev + 1) % plansForGrade.length)}
-                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-[11px] font-bold shadow-sm transition cursor-pointer"
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 text-xs font-semibold transition cursor-pointer"
                             title="Bấm để xem tổ hợp tiêu chí cải thiện khác"
                           >
                             <RefreshCw className="w-3 h-3" />
-                            Đổi phương án ({safeIdx + 1}/{plansForGrade.length})
+                            Phương án khác ({safeIdx + 1}/{plansForGrade.length})
                           </button>
                         )}
                       </div>
@@ -690,7 +697,7 @@ export default function EmployeePortalView({ loggedInMaNv = "HC00001" }: { logge
                             type="button"
                             onClick={() => handleSaveCommitment(activePlan)}
                             disabled={savingCommit}
-                            className="inline-flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white px-3.5 py-1.5 rounded-xl text-xs font-semibold shadow-sm transition cursor-pointer"
+                            className="inline-flex items-center gap-1.5 bg-blue-600 hover:bg-blue-700 text-white px-3.5 py-2 rounded-lg text-xs font-semibold transition cursor-pointer"
                           >
                             <CheckCircle2 className="w-3.5 h-3.5" />
                             {savingCommit ? "Đang lưu..." : "Chốt làm cam kết kỳ tới"}
@@ -757,7 +764,38 @@ export default function EmployeePortalView({ loggedInMaNv = "HC00001" }: { logge
           )}
 
           {liveAiLatest?.result?.top_factors && (
-            <ShapBarChart factors={liveAiLatest.result.top_factors} grade={liveAiLatest.result.xep_loai_ai} />
+            <div className="apple-card p-5 space-y-3">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="space-y-1">
+                  <h3 className="font-display text-sm font-bold text-slate-900">
+                    Vì sao kỳ này bạn đạt Loại {liveAiLatest.result.xep_loai_ai}?
+                  </h3>
+                  <p className="text-sm text-slate-600 leading-relaxed">
+                    {liveAiLatest.result.shap_summary_vi}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowShapDetail((v) => !v)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition cursor-pointer shrink-0"
+                >
+                  {showShapDetail ? (
+                    <>
+                      <ChevronUp className="w-3.5 h-3.5" /> Thu gọn phân tích yếu tố
+                    </>
+                  ) : (
+                    <>
+                      <ChevronDown className="w-3.5 h-3.5" /> Xem chi tiết yếu tố ảnh hưởng
+                    </>
+                  )}
+                </button>
+              </div>
+              {showShapDetail && (
+                <div className="pt-2 border-t border-slate-100">
+                  <ShapBarChart factors={liveAiLatest.result.top_factors} grade={liveAiLatest.result.xep_loai_ai} />
+                </div>
+              )}
+            </div>
           )}
 
           {/* Evaluation History Table */}
@@ -850,7 +888,7 @@ export default function EmployeePortalView({ loggedInMaNv = "HC00001" }: { logge
               </div>
               <button
                 onClick={() => setTab("growth")}
-                className="inline-flex items-center gap-2 bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-500 hover:to-blue-500 text-white px-5 py-2.5 rounded-xl text-xs font-semibold transition cursor-pointer"
+                className="inline-flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white px-5 py-2.5 rounded-lg text-xs font-semibold transition cursor-pointer"
               >
                 Xem kết quả & Lịch sử phiếu của tôi
               </button>

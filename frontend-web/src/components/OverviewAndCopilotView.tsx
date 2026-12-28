@@ -32,6 +32,7 @@ import {
   Users,
 } from "lucide-react";
 import { api } from "@/lib/api";
+import { comparePeriodAsc, periodKey } from "@/lib/types";
 
 export default function OverviewAndCopilotView({
   geminiKey,
@@ -85,13 +86,14 @@ export default function OverviewAndCopilotView({
 
   const history = useMemo(() => {
     if (!selectedMaNv || !allRecords.length) return [];
-    const byMonth = allRecords
+    const byPeriod = allRecords
       .filter((r) => r.ma_nv === selectedMaNv)
-      .reduce((acc: Record<number, any>, r: any) => {
-        if (!acc[r.thang] || r.id > acc[r.thang].id) acc[r.thang] = r;
+      .reduce((acc: Record<string, any>, r: any) => {
+        const k = periodKey(r);
+        if (!acc[k] || r.id > acc[k].id) acc[k] = r;
         return acc;
       }, {});
-    return (Object.values(byMonth) as any[]).sort((a: any, b: any) => a.thang - b.thang);
+    return (Object.values(byPeriod) as any[]).sort(comparePeriodAsc);
   }, [allRecords, selectedMaNv]);
 
   const businessImpact = useMemo(() => {

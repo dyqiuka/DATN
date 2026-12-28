@@ -11,5 +11,6 @@ node_modules/
 out/
 catboost_info/
 *.log
+*.tsbuildinfo
 .env
 .env.local

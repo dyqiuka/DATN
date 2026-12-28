@@ -20,6 +20,7 @@ import {
   Trophy,
 } from "lucide-react";
 import { api } from "@/lib/api";
+import { comparePeriodAsc } from "@/lib/types";
 
 function gradePill(g?: string) {
   if (g === "A") return "bg-emerald-50 text-emerald-700 border-emerald-200";
@@ -41,22 +42,28 @@ export default function DepartmentRankingView() {
   const [sortCfg, setSortCfg] = useState<{ key: string; dir: "asc" | "desc" } | null>(null);
 
   useEffect(() => {
-    Promise.all([
-      api.listRecords({ limit: 3000 }),
-      api.listCommitments().catch(() => []),
-      api.getCommitmentsSummary().catch(() => null),
-    ])
-      .then(([all, comms, csum]) => {
+    api
+      .listRecords({ limit: 3000 })
+      .then((all) => {
         setRecords(all);
-        setCommitments(comms || []);
-        setCommitSummary(csum);
         if (all.length) {
-          const maxM = Math.max(...all.map((r) => Number(r.thang || 1)));
-          setMonthFilter(String(maxM));
+          const latest = [...all].sort(comparePeriodAsc).pop();
+          if (latest) setMonthFilter(String(latest.thang));
         }
       })
       .finally(() => setLoading(false));
   }, []);
+
+  useEffect(() => {
+    const scopeUnit = unitFilter === "ALL" ? undefined : unitFilter;
+    Promise.all([
+      api.listCommitments(scopeUnit ? { don_vi: scopeUnit } : undefined).catch(() => []),
+      api.getCommitmentsSummary(scopeUnit).catch(() => null),
+    ]).then(([comms, csum]) => {
+      setCommitments(comms || []);
+      setCommitSummary(csum);
+    });
+  }, [unitFilter]);
 
   const companies = useMemo(
     () => Array.from(new Set(records.map((r) => r.don_vi).filter(Boolean))).sort(),
@@ -70,7 +77,7 @@ export default function DepartmentRankingView() {
       if (unitFilter !== "ALL" && r.don_vi !== unitFilter) continue;
       if (monthFilter !== "ALL" && String(r.thang) !== monthFilter) continue;
       const cur = byEmp[r.ma_nv];
-      if (!cur || r.thang > cur.thang || (r.thang === cur.thang && r.id > cur.id)) {
+      if (!cur || comparePeriodAsc(cur, r) < 0) {
         byEmp[r.ma_nv] = r;
       }
     }
@@ -395,7 +402,7 @@ export default function DepartmentRankingView() {
                   onClick={() => setActiveTab(t.key as any)}
                   className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition flex items-center gap-2 cursor-pointer ${
                     active
-                      ? "bg-gradient-to-r from-indigo-600 to-blue-600 text-white shadow-sm"
+                      ? "bg-blue-600 text-white"
                       : "bg-slate-100/80 text-slate-600 hover:bg-indigo-50 hover:text-indigo-700"
                   }`}
                 >
@@ -559,7 +566,11 @@ export default function DepartmentRankingView() {
                         type="button"
                         onClick={async () => {
                           await api.updateCommitment(c.id, done ? "Đang thực hiện" : "Hoàn thành");
-                          const [comms, csum] = await Promise.all([api.listCommitments(), api.getCommitmentsSummary()]);
+                          const scopeUnit = unitFilter === "ALL" ? undefined : unitFilter;
+                          const [comms, csum] = await Promise.all([
+                            api.listCommitments(scopeUnit ? { don_vi: scopeUnit } : undefined),
+                            api.getCommitmentsSummary(scopeUnit),
+                          ]);
                           setCommitments(comms);
                           setCommitSummary(csum);
                         }}
@@ -606,7 +617,7 @@ export default function DepartmentRankingView() {
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {(commitSummary?.departments || []).map((d: any) => (
-                  <tr key={d.phong_ban} className="hover:bg-slate-50/70">
+                  <tr key={`${d.don_vi || ""}-${d.phong_ban}`} className="hover:bg-slate-50/70">
                     <td className="px-3 py-2 font-semibold text-slate-800">
                       <div>{d.phong_ban}</div>
                       <div className="text-[10px] font-normal text-slate-400">{d.total} NV · {d.pending_commitments} cam kết mở</div>

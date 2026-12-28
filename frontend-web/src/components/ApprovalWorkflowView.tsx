@@ -6,6 +6,8 @@ import {
   ArrowRight,
   CheckCircle2,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
   RotateCcw,
   Search,
@@ -154,6 +156,16 @@ export default function ApprovalWorkflowView() {
     () => records.find((r) => r.id === selectedId) || null,
     [records, selectedId]
   );
+  const currentIdx = useMemo(
+    () => filtered.findIndex((r) => r.id === selectedId),
+    [filtered, selectedId]
+  );
+  const goPrevRecord = () => {
+    if (currentIdx > 0) setSelectedId(filtered[currentIdx - 1].id);
+  };
+  const goNextRecord = () => {
+    if (currentIdx >= 0 && currentIdx < filtered.length - 1) setSelectedId(filtered[currentIdx + 1].id);
+  };
 
   const [editP1, setEditP1] = useState<number>(85);
   const [editP2, setEditP2] = useState<number>(85);
@@ -164,22 +176,35 @@ export default function ApprovalWorkflowView() {
     if (!selectedRec) {
       setAiAudit(null);
       setRecTasks([]);
+      setMgrAssist(null);
       return;
     }
+    const ctrl = new AbortController();
     setEditP1(Number(selectedRec.diem_phan_1 ?? 85));
     setEditP2(Number(selectedRec.diem_phan_2 ?? 85));
     setEditCbql(Number(selectedRec.diem_cbql ?? 85));
     setEditDiscipline(Number(selectedRec.vi_pham_ky_luat) === 1 ? 1 : 0);
     setLoadingTasks(true);
     api
-      .getRecordTasks(selectedRec.id)
-      .then((rows) => setRecTasks(rows || []))
-      .catch(() => setRecTasks([]))
-      .finally(() => setLoadingTasks(false));
+      .getRecordTasks(selectedRec.id, ctrl.signal)
+      .then((rows) => {
+        if (!ctrl.signal.aborted) setRecTasks(rows || []);
+      })
+      .catch(() => {
+        if (!ctrl.signal.aborted) setRecTasks([]);
+      })
+      .finally(() => {
+        if (!ctrl.signal.aborted) setLoadingTasks(false);
+      });
     api
-      .getManagerAssist(selectedRec.id)
-      .then(setMgrAssist)
-      .catch(() => setMgrAssist(null));
+      .getManagerAssist(selectedRec.id, ctrl.signal)
+      .then((res) => {
+        if (!ctrl.signal.aborted) setMgrAssist(res);
+      })
+      .catch(() => {
+        if (!ctrl.signal.aborted) setMgrAssist(null);
+      });
+    return () => ctrl.abort();
   }, [selectedRec]);
 
   useEffect(() => {
@@ -187,22 +212,35 @@ export default function ApprovalWorkflowView() {
       setAiAudit(null);
       return;
     }
+    const ctrl = new AbortController();
     const t = setTimeout(() => {
       setLoadingAi(true);
       api
-        .predictSingle({
-          ...selectedRec,
-          diem_phan_1: editP1,
-          diem_phan_2: editP2,
-          diem_cbql: editCbql,
-          vi_pham_ky_luat: editDiscipline,
-          save_to_db: false,
+        .predictSingle(
+          {
+            ...selectedRec,
+            diem_phan_1: editP1,
+            diem_phan_2: editP2,
+            diem_cbql: editCbql,
+            vi_pham_ky_luat: editDiscipline,
+            save_to_db: false,
+          },
+          ctrl.signal
+        )
+        .then((res) => {
+          if (!ctrl.signal.aborted) setAiAudit(res);
         })
-        .then(setAiAudit)
-        .catch(() => setAiAudit(null))
-        .finally(() => setLoadingAi(false));
-    }, 150);
-    return () => clearTimeout(t);
+        .catch(() => {
+          if (!ctrl.signal.aborted) setAiAudit(null);
+        })
+        .finally(() => {
+          if (!ctrl.signal.aborted) setLoadingAi(false);
+        });
+    }, 250);
+    return () => {
+      clearTimeout(t);
+      ctrl.abort();
+    };
   }, [selectedRec, editP1, editP2, editCbql, editDiscipline]);
 
   const activeStepNum = useMemo(() => {
@@ -235,9 +273,11 @@ export default function ApprovalWorkflowView() {
       });
       setMsg({
         type: "ok",
-        text: `Đã chấm lại (${editCbql}%) & duyệt Phiếu #${selectedRec.id} (${selectedRec.ho_ten}) → "${nextStepInfo.nextStatus}".`,
+        text: `Đã cập nhật điểm (${editCbql}%) & duyệt Phiếu #${selectedRec.id} (${selectedRec.ho_ten}) → "${nextStepInfo.nextStatus}".`,
       });
-      await loadPending(null);
+      const nextCandidate =
+        filtered[currentIdx + 1]?.id ?? filtered[currentIdx - 1]?.id ?? null;
+      await loadPending(nextCandidate);
     } catch (e: any) {
       setMsg({
         type: "err",
@@ -260,9 +300,11 @@ export default function ApprovalWorkflowView() {
       });
       setMsg({
         type: "ok",
-        text: `Đã trả lại Phiếu #${selectedRec.id} (${selectedRec.ho_ten}) để nhân viên chỉnh sửa.`,
+        text: `Đã trả lại Phiếu #${selectedRec.id} (${selectedRec.ho_ten}) để nhân viên rà soát bổ sung.`,
       });
-      await loadPending(null);
+      const nextCandidate =
+        filtered[currentIdx + 1]?.id ?? filtered[currentIdx - 1]?.id ?? null;
+      await loadPending(nextCandidate);
     } catch (e: any) {
       setMsg({
         type: "err",
@@ -315,10 +357,10 @@ export default function ApprovalWorkflowView() {
             <button
               key={t.key}
               onClick={() => setStatusTab(t.key)}
-              className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition flex items-center gap-2 cursor-pointer ${
+              className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition flex items-center gap-2 cursor-pointer ${
                 active
-                  ? "bg-gradient-to-r from-indigo-600 to-blue-600 text-white shadow-sm"
-                  : "bg-white/90 text-slate-600 border border-slate-200/80 hover:border-indigo-200 hover:text-indigo-700"
+                  ? "bg-blue-600 text-white"
+                  : "bg-white text-slate-600 border border-slate-200 hover:border-slate-300 hover:text-slate-900"
               }`}
             >
               <span>{t.label}</span>
@@ -454,8 +496,36 @@ export default function ApprovalWorkflowView() {
               </div>
             ) : (
               <>
-                {/* Card 1: Thông tin phiếu & Thanh tiến độ 4 bước */}
+                {/* Card 1: Thông tin phiếu & Điều hướng duyệt nối tiếp */}
                 <div className="apple-card p-5 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
+                    <span className="text-xs text-slate-500 tabular-nums">
+                      Đang xem phiếu{" "}
+                      <strong className="text-slate-900">
+                        {currentIdx >= 0 ? currentIdx + 1 : 1}/{filtered.length}
+                      </strong>{" "}
+                      trong danh sách chờ duyệt
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={goPrevRecord}
+                        disabled={currentIdx <= 0}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40 text-xs font-medium text-slate-700 transition cursor-pointer"
+                      >
+                        <ChevronLeft className="w-3.5 h-3.5" /> Phiếu trước
+                      </button>
+                      <button
+                        type="button"
+                        onClick={goNextRecord}
+                        disabled={currentIdx < 0 || currentIdx >= filtered.length - 1}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40 text-xs font-medium text-slate-700 transition cursor-pointer"
+                      >
+                        Phiếu kế tiếp <ChevronRight className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
                       <div className="flex items-center gap-2">
@@ -520,7 +590,7 @@ export default function ApprovalWorkflowView() {
                   </div>
 
                   {/* 4 ô số liệu đối chiếu nhanh */}
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 tabular-nums">
                     <div className="rounded-xl bg-slate-50 border border-slate-200/70 p-3">
                       <div className="text-[11px] text-slate-400 font-semibold">
                         Nhân viên tự chấm
@@ -658,11 +728,11 @@ export default function ApprovalWorkflowView() {
 
                   {/* Trợ lý hỗ trợ Quản lý chấm (Mục 3 & 4): Tóm tắt, Gợi ý điểm, Nháp nhận xét 1 chạm & Soi mâu thuẫn */}
                   {mgrAssist && (
-                    <div className="rounded-xl bg-gradient-to-br from-emerald-50/70 via-white to-indigo-50/50 border border-emerald-200/80 p-4 space-y-3 text-xs">
+                    <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-3 text-xs">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="font-bold text-slate-900 flex items-center gap-1.5">
-                          <Sparkles className="w-4 h-4 text-emerald-600" />
-                          Trợ lý hỗ trợ chấm & Phát hiện nội dung cần xem lại
+                          <Sparkles className="w-4 h-4 text-blue-600" />
+                          Trợ lý chấm điểm & Gợi ý đối chiếu nhanh
                         </span>
                         <div className="flex flex-wrap items-center gap-1.5">
                           <button
@@ -693,11 +763,13 @@ export default function ApprovalWorkflowView() {
 
                       {mgrAssist.review_flags?.length > 0 && (
                         <div className="space-y-1.5 pt-1">
-                          <div className="font-bold text-rose-700">⚠️ Nội dung cần Quản lý xem lại ({mgrAssist.review_flags.length}):</div>
+                          <div className="font-semibold text-amber-800">
+                            Gợi ý điểm cần đối chiếu nhanh ({mgrAssist.review_flags.length}):
+                          </div>
                           {mgrAssist.review_flags.map((f: any, i: number) => (
-                            <div key={i} className="rounded-lg bg-rose-50/80 border border-rose-200 px-3 py-2 text-rose-900">
-                              <div className="font-bold">{f.title}</div>
-                              <div className="text-rose-800/90 mt-0.5">{f.detail}</div>
+                            <div key={i} className="rounded-lg bg-amber-50/70 border border-amber-200 px-3 py-2 text-amber-950">
+                              <div className="font-semibold">{f.title}</div>
+                              <div className="text-amber-900/90 mt-0.5">{f.detail}</div>
                             </div>
                           ))}
                         </div>
@@ -791,7 +863,7 @@ export default function ApprovalWorkflowView() {
                       <button
                         onClick={handleApprove}
                         disabled={submitting}
-                        className="flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 active:scale-[0.98] text-white px-5 py-2.5 rounded-xl text-sm font-semibold shadow-sm transition cursor-pointer"
+                        className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white px-4 py-2 rounded-lg text-sm font-semibold transition cursor-pointer"
                       >
                         <CheckCircle2 className="w-4 h-4" />
                         {submitting ? "Đang xử lý..." : nextStepInfo.actionLabel}
@@ -800,7 +872,7 @@ export default function ApprovalWorkflowView() {
                       <button
                         onClick={handleReturn}
                         disabled={submitting}
-                        className="flex items-center gap-2 bg-white hover:bg-rose-50 text-rose-600 border border-rose-200 active:scale-[0.98] px-4 py-2.5 rounded-xl text-sm font-semibold transition cursor-pointer"
+                        className="flex items-center gap-2 bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 px-4 py-2 rounded-lg text-sm font-semibold transition cursor-pointer"
                       >
                         <RotateCcw className="w-4 h-4" /> Trả lại nhân viên sửa
                       </button>
@@ -846,13 +918,12 @@ export default function ApprovalWorkflowView() {
                           </span>
                         )}
                         {aiAudit.result.is_anomaly ? (
-                          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-bold bg-rose-50 border border-rose-200 text-rose-800">
+                          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold bg-amber-50 border border-amber-200 text-amber-800">
                             <AlertTriangle className="w-3.5 h-3.5" />
-                            Cảnh báo chấm bất thường / nương tay (
-                            {aiAudit.result.anomaly_score}%)
+                            Gợi ý rà soát độ nhất quán điểm số (độ lệch {aiAudit.result.anomaly_score}%)
                           </span>
                         ) : (
-                          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-semibold bg-emerald-50 border border-emerald-200 text-emerald-700">
+                          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold bg-emerald-50 border border-emerald-200 text-emerald-700">
                             <ShieldCheck className="w-3.5 h-3.5" />
                             Điểm số nhất quán với dữ liệu thực tế
                           </span>

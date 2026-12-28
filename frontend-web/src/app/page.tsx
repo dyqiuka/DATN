@@ -27,7 +27,7 @@ import {
   Users,
   Zap,
 } from "lucide-react";
-import { api } from "@/lib/api";
+import { api, setApiAuthContext } from "@/lib/api";
 import EmployeePortalView from "@/components/EmployeePortalView";
 import SummaryAIView from "@/components/SummaryAIView";
 import EvaluationFormView from "@/components/EvaluationFormView";
@@ -184,6 +184,7 @@ export default function HomePage() {
     if (saved) {
       try {
         const parsed: DemoAccount = JSON.parse(saved);
+        setApiAuthContext(parsed.role, parsed.role === "employee" ? "HC00001" : null);
         setUser(parsed);
         setNav(ROLE_CONFIG[parsed.role].defaultNav);
       } catch {
@@ -214,6 +215,7 @@ export default function HomePage() {
       return;
     }
     setLoginErr("");
+    setApiAuthContext(found.role, found.role === "employee" ? "HC00001" : null);
     setUser(found);
     setNav(ROLE_CONFIG[found.role].defaultNav);
     localStorage.setItem("hr_insight_user", JSON.stringify(found));
@@ -221,6 +223,7 @@ export default function HomePage() {
 
   const handleLogout = () => {
     localStorage.removeItem("hr_insight_user");
+    setApiAuthContext(null, null);
     setUser(null);
     setAvatarMenuOpen(false);
   };
@@ -364,7 +367,7 @@ export default function HomePage() {
                 )}
                 <button
                   type="submit"
-                  className="w-full bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-500 hover:to-blue-500 active:scale-[0.99] text-white font-semibold py-2.5 rounded-xl text-sm transition shadow-md shadow-indigo-500/20 flex items-center justify-center gap-2 cursor-pointer"
+                  className="w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2.5 rounded-lg text-sm transition flex items-center justify-center gap-2 cursor-pointer"
                 >
                   Đăng nhập hệ thống <ArrowRight className="w-4 h-4" />
                 </button>
@@ -418,6 +421,13 @@ export default function HomePage() {
   // GIAO DIỆN CHÍNH — UNIFIED APPLE / LINEAR SHELL
   // =========================================================================
   const currentRole = ROLE_CONFIG[user.role];
+  const allowedNavs = new Set<NavKey>([
+    ...currentRole.menus.map((m) => m.key),
+    "notifications",
+    "settings",
+  ]);
+  const activeNav: NavKey = allowedNavs.has(nav) ? nav : currentRole.defaultNav;
+  setApiAuthContext(user.role, user.role === "employee" ? "HC00001" : null);
   const fontCls = webPrefs.fontSize === "sm" ? "text-xs" : webPrefs.fontSize === "lg" ? "text-base" : "text-sm";
   const initialLetter =
     user.displayName
@@ -429,7 +439,7 @@ export default function HomePage() {
     <div className={`min-h-screen flex ${webPrefs.theme === "dark" ? "dark-theme" : ""} ${fontCls}`}>
       {/* Unified Luminous Glass Sidebar */}
       <aside
-        className={`sidebar-surface bg-white/85 backdrop-blur-xl border-r border-slate-200/70 flex flex-col justify-between shrink-0 transition-all duration-200 ${
+        className={`no-print sidebar-surface bg-white border-r border-slate-200 flex flex-col justify-between shrink-0 transition-all duration-200 ${
           webPrefs.compactSidebar ? "w-[72px] p-3" : "w-[268px] p-4"
         }`}
       >
@@ -490,11 +500,11 @@ export default function HomePage() {
                     onClick={() => setNav(item.key)}
                     title={webPrefs.compactSidebar ? item.label : undefined}
                     className={`w-full flex items-center ${
-                      webPrefs.compactSidebar ? "justify-center px-2 py-2.5" : "gap-3 px-3.5 py-2.5"
-                    } rounded-xl text-[13px] font-medium transition-all active:scale-[0.98] cursor-pointer ${
+                      webPrefs.compactSidebar ? "justify-center px-2 py-2.5" : "gap-3 px-3 py-2"
+                    } rounded-lg text-[13px] font-medium transition cursor-pointer ${
                       active
-                        ? "bg-gradient-to-r from-indigo-600 to-blue-600 text-white shadow-md shadow-indigo-500/20"
-                        : "text-slate-600 hover:bg-indigo-50/70 hover:text-indigo-950"
+                        ? "bg-blue-600 text-white"
+                        : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
                     }`}
                   >
                     <Icon className={`w-4 h-4 shrink-0 ${active ? "text-white" : "text-slate-400"}`} />
@@ -517,11 +527,11 @@ export default function HomePage() {
                 onClick={() => setNav("notifications")}
                 title={webPrefs.compactSidebar ? "Thông báo đánh giá" : undefined}
                 className={`w-full flex items-center ${
-                  webPrefs.compactSidebar ? "justify-center px-2 py-2.5" : "gap-3 px-3.5 py-2.5"
-                } rounded-xl text-[13px] font-medium transition-all active:scale-[0.98] cursor-pointer ${
+                  webPrefs.compactSidebar ? "justify-center px-2 py-2.5" : "gap-3 px-3 py-2"
+                } rounded-lg text-[13px] font-medium transition cursor-pointer ${
                   nav === "notifications"
-                    ? "bg-gradient-to-r from-indigo-600 to-blue-600 text-white shadow-md shadow-indigo-500/20"
-                    : "text-slate-600 hover:bg-indigo-50/70 hover:text-indigo-950"
+                    ? "bg-blue-600 text-white"
+                    : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
                 }`}
               >
                 <Bell className={`w-4 h-4 shrink-0 ${nav === "notifications" ? "text-white" : "text-slate-400"}`} />
@@ -557,7 +567,7 @@ export default function HomePage() {
               </div>
               <div className="text-xs font-bold truncate">
                 {health ? (
-                  <span className={health.model?.includes("HR-Insight") ? "text-red-600 font-bold" : "text-slate-800"}>
+                  <span className={health.model?.includes("HR-Insight") ? "text-red-600 font-extrabold" : "text-slate-800"}>
                     {health.model}
                   </span>
                 ) : (
@@ -576,7 +586,7 @@ export default function HomePage() {
       {/* Main Column */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Sticky Frosted-Glass Top Header */}
-        <header className="sticky top-0 z-30 h-16 bg-white/75 backdrop-blur-xl border-b border-slate-200/70 px-6 flex items-center justify-between gap-4 shrink-0">
+        <header className="no-print sticky top-0 z-30 h-16 bg-white/95 backdrop-blur-md border-b border-slate-200 px-6 flex items-center justify-between gap-4 shrink-0">
           <div className="flex items-center gap-2 text-xs min-w-0">
             <span className="text-slate-400 font-medium hidden sm:inline">{currentRole.label}</span>
             <ChevronRight className="w-3.5 h-3.5 text-slate-300 hidden sm:inline shrink-0" />
@@ -591,17 +601,17 @@ export default function HomePage() {
 
           <div className="flex items-center gap-2.5 shrink-0">
             {/* 1-Click Demo Role Switcher Pill */}
-            <div className="hidden md:flex items-center bg-slate-100/90 p-1 rounded-xl border border-slate-200/80">
+            <div className="hidden md:flex items-center bg-slate-100 p-1 rounded-lg border border-slate-200">
               {DEMO_ACCOUNTS.map((acc) => {
                 const isCurrent = user.username === acc.username;
                 return (
                   <button
                     key={acc.username}
                     onClick={() => !isCurrent && handleLogin(undefined, acc)}
-                    className={`px-3 py-1 rounded-lg text-[11px] font-semibold transition-all cursor-pointer ${
+                    className={`px-3 py-1 rounded-md text-xs font-semibold transition cursor-pointer ${
                       isCurrent
-                        ? "bg-gradient-to-r from-indigo-600 to-blue-600 text-white shadow-sm"
-                        : "text-slate-500 hover:text-slate-800"
+                        ? "bg-blue-600 text-white"
+                        : "text-slate-600 hover:text-slate-900"
                     }`}
                   >
                     {acc.shortRole}
@@ -680,30 +690,33 @@ export default function HomePage() {
 
         {/* Page Content */}
         <main className="flex-1 p-6 lg:p-8 overflow-y-auto text-slate-900">
-          <div key={nav} className="max-w-7xl mx-auto animate-fade-up">
-            {nav === "portal" && <EmployeePortalView loggedInMaNv="HC00001" />}
-            {nav === "summary" && <SummaryAIView />}
-            {nav === "form" && <EvaluationFormView />}
-            {nav === "approval" && <ApprovalWorkflowView />}
-            {nav === "mgr_history" && <ManagerHistoryView />}
-            {nav === "team_directory" && <TeamDirectoryView />}
-            {nav === "dept_ranking" && <DepartmentRankingView />}
-            {nav === "employees" && <AdminCrudView defaultTab="employees" />}
-            {nav === "audit_logs" && <AuditLogView />}
-            {nav === "overview" && (
+          <div key={activeNav} className="max-w-7xl mx-auto animate-fade-up">
+            {activeNav === "portal" && <EmployeePortalView loggedInMaNv="HC00001" />}
+            {activeNav === "summary" && <SummaryAIView />}
+            {activeNav === "form" && <EvaluationFormView />}
+            {activeNav === "approval" && <ApprovalWorkflowView />}
+            {activeNav === "mgr_history" && <ManagerHistoryView />}
+            {activeNav === "team_directory" && <TeamDirectoryView />}
+            {activeNav === "dept_ranking" && <DepartmentRankingView />}
+            {activeNav === "employees" && <AdminCrudView defaultTab="employees" />}
+            {activeNav === "audit_logs" && <AuditLogView />}
+            {activeNav === "overview" && (
               <OverviewAndCopilotView geminiKey={geminiKey} mode={user.role === "manager" ? "manager" : "hr"} />
             )}
-            {nav === "notifications" && (
+            {activeNav === "notifications" && (
               <NotificationsView
                 role={user.role}
                 maNv="HC00001"
-                onNavigate={(target) => setNav(target as NavKey)}
+                onNavigate={(target) => {
+                  const next = target as NavKey;
+                  setNav(allowedNavs.has(next) ? next : currentRole.defaultNav);
+                }}
               />
             )}
-            {nav === "settings" && (
+            {activeNav === "settings" && (
               <ProfileSettingsView user={user} geminiKey={geminiKey} onChangeGeminiKey={setGeminiKey} />
             )}
-            {nav === "system_settings" && <SystemSettingsView />}
+            {activeNav === "system_settings" && <SystemSettingsView />}
           </div>
         </main>
       </div>

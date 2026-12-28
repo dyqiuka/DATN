@@ -90,6 +90,7 @@ def answer_hr_question(
     try:
         compact_ctx = [
             {
+                "nam": r.get("nam", 2026),
                 "thang": r.get("thang"),
                 "kpi": r.get("ty_le_hoan_thanh_kpi"),
                 "tre_han": r.get("ty_le_tre_han"),
@@ -98,19 +99,20 @@ def answer_hr_question(
                 "xep_loai_ai": r.get("xep_loai_ai"),
                 "canh_bao": r.get("canh_bao_phong_do"),
             }
-            for r in sorted(records, key=lambda x: x.get("thang", 1))
+            for r in sorted(records, key=lambda x: (x.get("nam", 2026), x.get("thang", 1)))
         ]
         prompt = (
-            "Bạn là trợ lý HR-Insight AI. Dựa trên dữ liệu đánh giá nhân sự 12 tháng sau đây, "
+            "Bạn là trợ lý HR-Insight AI. Dựa trên dữ liệu đánh giá nhân sự theo kỳ sau đây, "
             "hãy trả lời ngắn gọn, chính xác bằng tiếng Việt (chỉ dùng số liệu có trong dữ liệu):\n"
             f"Dữ liệu: {json.dumps(compact_ctx, ensure_ascii=False)}\n"
             f"Câu hỏi của lãnh đạo: {question}"
         )
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={api_key.strip()}"
+        url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent"
         resp = httpx.post(
             url,
+            headers={"x-goog-api-key": api_key.strip(), "Content-Type": "application/json"},
             json={"contents": [{"parts": [{"text": prompt}]}]},
-            timeout=15.0,
+            timeout=httpx.Timeout(7.0, connect=3.0),
         )
         resp.raise_for_status()
         data = resp.json()

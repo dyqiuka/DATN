@@ -38,8 +38,8 @@ export default function NotificationsView({
 
   useEffect(() => {
     Promise.all([
-      api.getCycle().catch(() => ({ is_open: true, thang: 12, nam: 2026, from_day: 28, to_day: 18 })),
-      api.listRecords({ limit: 3000 }),
+      api.getCycle().catch(() => ({ is_open: true, thang: 12, nam: 2026, from_day: 28, to_day: 18, note: "" })),
+      api.listRecords(role === "employee" ? { ma_nv: maNv, limit: 200 } : { limit: 3000 }),
     ]).then(([cycle, all]) => {
       const thang = cycle?.thang ?? 12;
       const nam = cycle?.nam ?? 2026;
@@ -256,7 +256,7 @@ export default function NotificationsView({
               onClick={() => setFilter(t.key as any)}
               className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer ${
                 active
-                  ? "bg-gradient-to-r from-indigo-600 to-blue-600 text-white shadow-sm"
+                  ? "bg-blue-600 text-white"
                   : "bg-white/90 text-slate-600 border border-slate-200/80 hover:border-indigo-200"
               }`}
             >

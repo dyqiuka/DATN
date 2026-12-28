@@ -3,20 +3,15 @@
 @tailwind utilities;
 
 :root {
-  --surface-canvas: #f6f8fc;
-  --surface-card: rgba(255, 255, 255, 0.94);
-  --border-hairline: rgba(15, 23, 42, 0.07);
-  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.03), 0 10px 30px -14px rgba(30, 41, 59, 0.09);
-  --shadow-card-hover: 0 4px 14px rgba(79, 70, 229, 0.07), 0 18px 36px -14px rgba(30, 41, 59, 0.14);
+  --surface-canvas: #f8fafc;
+  --surface-card: #ffffff;
+  --border-hairline: #e2e8f0;
+  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --shadow-card-hover: 0 2px 6px rgba(15, 23, 42, 0.06);
 }
 
 body {
   background-color: var(--surface-canvas);
-  background-image:
-    radial-gradient(at 0% 0%, rgba(99, 102, 241, 0.07) 0px, transparent 48%),
-    radial-gradient(at 100% 0%, rgba(56, 189, 248, 0.07) 0px, transparent 45%),
-    radial-gradient(at 85% 100%, rgba(244, 63, 94, 0.045) 0px, transparent 50%);
-  background-attachment: fixed;
   color: #0f172a;
   font-family: var(--font-inter), "Segoe UI", system-ui, -apple-system, sans-serif;
   -webkit-font-smoothing: antialiased;
@@ -25,32 +20,29 @@ body {
 
 h1, h2, h3, .font-display {
   font-family: var(--font-jakarta), var(--font-inter), system-ui, sans-serif;
-  letter-spacing: -0.022em;
+  letter-spacing: -0.02em;
 }
 
 .font-mono {
   font-family: var(--font-mono), ui-monospace, SFMono-Regular, monospace;
 }
 
-/* Elevated luminous card surface */
+/* Calm B2B SaaS card surface */
 .apple-card {
   background: var(--surface-card);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
   border: 1px solid var(--border-hairline);
-  border-radius: 1rem;
+  border-radius: 0.75rem;
   box-shadow: var(--shadow-card);
-  transition: box-shadow 0.22s cubic-bezier(0.16, 1, 0.3, 1), transform 0.22s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.2s ease;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
 .apple-card:hover {
-  border-color: rgba(99, 102, 241, 0.14);
+  border-color: #cbd5e1;
 }
 
 .apple-card-hover:hover {
   box-shadow: var(--shadow-card-hover);
-  border-color: rgba(99, 102, 241, 0.22);
-  transform: translateY(-1px);
+  border-color: #cbd5e1;
 }
 
 /* Refined focus states for all form controls */
@@ -58,8 +50,8 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):focus,
 select:focus,
 textarea:focus {
   outline: none;
-  border-color: #6366f1 !important;
-  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.12);
+  border-color: #2563eb !important;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
 }
 
 /* Tabular numbers for crisp metric alignment */
@@ -67,20 +59,16 @@ textarea:focus {
   font-variant-numeric: tabular-nums;
 }
 
-/* Soft aurora background for Login Showcase */
+/* Calm dark panel for Login Showcase */
 .login-aurora {
-  background:
-    radial-gradient(circle at 18% 20%, rgba(99, 102, 241, 0.42), transparent 48%),
-    radial-gradient(circle at 82% 18%, rgba(56, 189, 248, 0.28), transparent 46%),
-    radial-gradient(circle at 78% 85%, rgba(244, 114, 182, 0.26), transparent 50%),
-    linear-gradient(145deg, #171c3a 0%, #1e2452 46%, #182342 100%);
+  background: #0f172a;
 }
 
 /* Subtle entrance animation */
 @keyframes fadeSlideUp {
   from {
     opacity: 0;
-    transform: translateY(8px);
+    transform: translateY(4px);
   }
   to {
     opacity: 1;
@@ -89,7 +77,7 @@ textarea:focus {
 }
 
 .animate-fade-up {
-  animation: fadeSlideUp 0.32s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: fadeSlideUp 0.2s ease-out both;
 }
 
 /* Sleek thin scrollbars */
@@ -105,33 +93,32 @@ textarea:focus {
   border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(99, 102, 241, 0.45);
+  background: rgba(37, 99, 235, 0.45);
 }
 
-/* Custom sleek range slider */
+/* Clean B2B range slider */
 input[type="range"] {
   -webkit-appearance: none;
   appearance: none;
   height: 6px;
   border-radius: 9999px;
-  background: linear-gradient(90deg, #e0e7ff, #e2e8f0);
+  background: #e2e8f0;
   outline: none;
 }
 input[type="range"]::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 17px;
-  height: 17px;
+  width: 16px;
+  height: 16px;
   border-radius: 9999px;
-  background: linear-gradient(135deg, #4f46e5, #2563eb);
-  border: 2.5px solid #ffffff;
-  box-shadow: 0 2px 6px rgba(79, 70, 229, 0.35);
+  background: #2563eb;
+  border: 2px solid #ffffff;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.25);
   cursor: pointer;
-  transition: transform 0.15s ease, box-shadow 0.15s ease;
+  transition: transform 0.12s ease;
 }
 input[type="range"]::-webkit-slider-thumb:hover {
-  transform: scale(1.15);
-  box-shadow: 0 3px 10px rgba(79, 70, 229, 0.45);
+  transform: scale(1.1);
 }
 
 /* Dark Mode Surface Refinement */
@@ -169,4 +156,61 @@ input[type="range"]::-webkit-slider-thumb:hover {
   background-color: #0f172a !important;
   color: #f8fafc !important;
   border-color: #334155 !important;
+}
+
+/* Print / PDF Stylesheet for BM.DGXLNS.01 Detail Sheet */
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 12mm;
+  }
+
+  body {
+    background: #ffffff !important;
+    background-image: none !important;
+    color: #0f172a !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  .no-print,
+  aside.sidebar-surface,
+  header {
+    display: none !important;
+  }
+
+  body:has(.print-modal-backdrop) > div:not(.print-modal-backdrop) {
+    display: none !important;
+  }
+
+  .print-modal-backdrop {
+    position: static !important;
+    inset: auto !important;
+    display: block !important;
+    background: transparent !important;
+    backdrop-filter: none !important;
+    padding: 0 !important;
+  }
+
+  .print-sheet {
+    max-width: 100% !important;
+    max-height: none !important;
+    width: 100% !important;
+    overflow: visible !important;
+    box-shadow: none !important;
+    border: none !important;
+    border-radius: 0 !important;
+  }
+
+  .print-sheet > div {
+    overflow: visible !important;
+    max-height: none !important;
+  }
+
+  .print-sheet table,
+  .print-sheet tr,
+  .print-sheet .recharts-responsive-container {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
 }

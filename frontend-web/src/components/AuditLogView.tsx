@@ -80,7 +80,7 @@ export default function AuditLogView() {
             onClick={() => setCatFilter("ALL")}
             className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer ${
               catFilter === "ALL"
-                ? "bg-gradient-to-r from-indigo-600 to-blue-600 text-white shadow-sm"
+                ? "bg-blue-600 text-white"
                 : "bg-slate-100 text-slate-600 hover:bg-indigo-50"
             }`}
           >
@@ -92,7 +92,7 @@ export default function AuditLogView() {
               onClick={() => setCatFilter(c)}
               className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer ${
                 catFilter === c
-                  ? "bg-gradient-to-r from-indigo-600 to-blue-600 text-white shadow-sm"
+                  ? "bg-blue-600 text-white"
                   : "bg-slate-100 text-slate-600 hover:bg-indigo-50"
               }`}
             >

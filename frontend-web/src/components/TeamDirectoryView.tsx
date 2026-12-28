@@ -12,6 +12,7 @@ import {
   Users,
 } from "lucide-react";
 import { api } from "@/lib/api";
+import { comparePeriodAsc, periodKey } from "@/lib/types";
 
 function gradePill(g?: string) {
   if (g === "A") return "bg-emerald-50 text-emerald-700 border-emerald-200";
@@ -90,14 +91,15 @@ export default function TeamDirectoryView() {
 
   const empHistory = useMemo(() => {
     if (!selectedMaNv) return [];
-    const byMonth: Record<number, any> = {};
+    const byPeriod: Record<string, any> = {};
     for (const r of records) {
       if (r.ma_nv !== selectedMaNv) continue;
-      if (!byMonth[r.thang] || r.id > byMonth[r.thang].id) {
-        byMonth[r.thang] = r;
+      const k = periodKey(r);
+      if (!byPeriod[k] || r.id > byPeriod[k].id) {
+        byPeriod[k] = r;
       }
     }
-    return Object.values(byMonth).sort((a: any, b: any) => b.thang - a.thang);
+    return Object.values(byPeriod).sort((a: any, b: any) => comparePeriodAsc(b, a));
   }, [records, selectedMaNv]);
 
   const empSummary = useMemo(() => {
