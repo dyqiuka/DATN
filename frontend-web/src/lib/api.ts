@@ -1,5 +1,7 @@
 import type {
+  AblationBenchmarkReport,
   AuditLogItem,
+  AuthUser,
   CommitmentItem,
   CommitmentsSummaryResponse,
   CounterfactualResponse,
@@ -7,26 +9,50 @@ import type {
   CycleConfig,
   EmployeeProfile,
   EvaluationRecord,
+  LoginResponse,
   ManagerAssistResponse,
   PrecheckResponse,
   TaskItem,
 } from "./types";
 
 export const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
+export const TOKEN_STORAGE_KEY = "hr_insight_token";
 
-let _authRole: string | null = null;
-let _authMaNv: string | null = null;
+let _accessToken: string | null = null;
+let _onUnauthorized: ((reason?: string) => void) | null = null;
 
-export function setApiAuthContext(role: string | null, maNv?: string | null) {
-  _authRole = role || null;
-  _authMaNv = maNv || null;
+export function setAuthToken(token: string | null) {
+  _accessToken = token || null;
+  if (typeof window !== "undefined") {
+    if (token) {
+      localStorage.setItem(TOKEN_STORAGE_KEY, token);
+    } else {
+      localStorage.removeItem(TOKEN_STORAGE_KEY);
+    }
+  }
 }
 
-function getAuthHeaders(): Record<string, string> {
-  const headers: Record<string, string> = {};
-  if (_authRole) headers["X-User-Role"] = _authRole;
-  if (_authMaNv) headers["X-User-MaNv"] = _authMaNv;
-  return headers;
+export function getAuthToken(): string | null {
+  if (_accessToken) return _accessToken;
+  if (typeof window !== "undefined") {
+    const saved = localStorage.getItem(TOKEN_STORAGE_KEY);
+    if (saved) {
+      _accessToken = saved;
+      return saved;
+    }
+  }
+  return null;
+}
+
+export function setUnauthorizedHandler(handler: ((reason?: string) => void) | null) {
+  _onUnauthorized = handler;
+}
+
+function getAuthHeaders(includeAuth: boolean): Record<string, string> {
+  if (!includeAuth) return {};
+  const token = getAuthToken();
+  if (!token) return {};
+  return { Authorization: `Bearer ${token}` };
 }
 
 function parseErrorDetail(rawText: string, status: number): string {
@@ -43,11 +69,11 @@ function parseErrorDetail(rawText: string, status: number): string {
   return rawText;
 }
 
-async function req<T>(path: string, options?: RequestInit): Promise<T> {
+async function req<T>(path: string, options?: RequestInit, includeAuth = true): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, {
     ...options,
     headers: {
-      ...getAuthHeaders(),
+      ...getAuthHeaders(includeAuth),
       ...(options?.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
       ...(options?.headers || {}),
     },
@@ -55,14 +81,30 @@ async function req<T>(path: string, options?: RequestInit): Promise<T> {
   });
   if (!res.ok) {
     const errText = await res.text();
-    throw new Error(parseErrorDetail(errText, res.status));
+    const detail = parseErrorDetail(errText, res.status);
+    if (res.status === 401 && includeAuth) {
+      setAuthToken(null);
+      if (typeof window !== "undefined") {
+        localStorage.removeItem("hr_insight_user");
+      }
+      _onUnauthorized?.(detail || "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.");
+    }
+    throw new Error(detail);
   }
   return res.json();
 }
 
 export const api = {
-  health: () => req<{ status: string; model: string }>("/health"),
+  health: () => req<{ status: string; model: string }>("/health", undefined, false),
+  login: (username: string, password: string) =>
+    req<LoginResponse>(
+      "/api/login",
+      { method: "POST", body: JSON.stringify({ username, password }) },
+      false
+    ),
+  me: () => req<AuthUser>("/api/me"),
   metadata: () => req<any>("/metadata"),
+  getAblationBenchmark: () => req<AblationBenchmarkReport>("/benchmark/ablation"),
 
   listCriteria: (activeOnly = false) => req<CriterionItem[]>(`/criteria?active_only=${activeOnly}`),
   createCriterion: (data: Partial<CriterionItem>) =>

@@ -26,10 +26,19 @@ from typing import Any
 import joblib
 import numpy as np
 import pandas as pd
-from fastapi import Depends, FastAPI, File, Header, HTTPException, Query, UploadFile
+from fastapi import Depends, FastAPI, File, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
+
+from src.api.auth import (
+    AuthenticatedUser,
+    JWT_EXPIRES_SECONDS,
+    authenticate_demo_user,
+    create_access_token,
+    get_current_user,
+    require_roles,
+)
 
 from src.assistant.copilot import answer_hr_question
 from src.data.generate_dataset import CATEGORICAL_FEATURES, FEATURE_COLUMNS, NUMERIC_FEATURES
@@ -91,16 +100,58 @@ def _atomic_write_json(path: Path, data: Any) -> None:
     os.replace(tmp_path, path)
 
 
-def _require_roles(x_user_role: str | None, allowed: set[str]) -> None:
-    """Kiểm tra phân quyền RBAC khi client gửi header X-User-Role (tương thích ngược test nội bộ không gửi header)."""
-    if x_user_role is None or not x_user_role.strip():
-        return
-    role = x_user_role.strip().lower()
-    if role not in allowed:
-        raise HTTPException(
-            status_code=403,
-            detail="Tài khoản của bạn không có quyền thực hiện thao tác này.",
-        )
+BENCHMARK_REPORT_PATH = ROOT_DIR / "backend" / "benchmark_report.json"
+
+
+def _reconcile_bm01_scores(
+    cur_p1: float,
+    cur_p2: float,
+    req_p1: float | None,
+    req_p2: float | None,
+    req_cbql: float | None,
+) -> tuple[float, float, float, str | None]:
+    """
+    Kiểm toán & khóa chặt biên toán học công thức BM.ĐGXLNS.01 (thang 0–100%):
+      Điểm tổng = 0.2 * Phần I + 0.8 * Phần II, với Phần I, Phần II ∈ [0, 100].
+    Khi CBQL sửa trực tiếp điểm tổng mà phép tính ngược Phần II = (CBQL - 0.2*P1)/0.8
+    chạm biên (< 0 hoặc > 100), khóa chặt Phần II ở [0, 100] và đồng bộ Điểm CBQL về
+    đúng ngưỡng khả thi [0.2*P1, 0.2*P1 + 80.0] để 4 giá trị luôn khớp nhau 100% (sai số <= 0.01).
+    """
+    p1 = round(max(0.0, min(100.0, float(req_p1 if req_p1 is not None else cur_p1))), 2)
+    p2_base = round(max(0.0, min(100.0, float(req_p2 if req_p2 is not None else cur_p2))), 2)
+    sync_note: str | None = None
+
+    if req_cbql is not None:
+        target_cbql = round(max(0.0, min(100.0, float(req_cbql))), 2)
+        expected_from_parts = round(0.2 * p1 + 0.8 * p2_base, 2)
+        # Nếu quản lý sửa trực tiếp CBQL (khác với 0.2*P1 + 0.8*P2 hiện tại) → tính ngược Phần II
+        if req_p2 is None or abs(target_cbql - expected_from_parts) > 0.01:
+            raw_p2 = (target_cbql - 0.2 * p1) / 0.8
+            if raw_p2 > 100.0 + 1e-9:
+                p2 = 100.0
+                cbql = round(0.2 * p1 + 0.8 * p2, 2)
+                sync_note = (
+                    f"Với Phần I = {p1}%, điểm Phần II đạt trần 100% nên Điểm CBQL/Tổng được khóa ở mức tối đa khả thi {cbql}% "
+                    f"(0.2 × {p1} + 0.8 × 100 = {cbql}%)."
+                )
+            elif raw_p2 < -1e-9:
+                p2 = 0.0
+                cbql = round(0.2 * p1 + 0.8 * p2, 2)
+                sync_note = (
+                    f"Với Phần I = {p1}%, điểm Phần II chạm sàn 0% nên Điểm CBQL/Tổng được khóa ở mức tối thiểu khả thi {cbql}% "
+                    f"(0.2 × {p1} + 0.8 × 0 = {cbql}%)."
+                )
+            else:
+                p2 = round(raw_p2, 2)
+                cbql = round(0.2 * p1 + 0.8 * p2, 2)
+        else:
+            p2 = p2_base
+            cbql = expected_from_parts
+    else:
+        p2 = p2_base
+        cbql = round(0.2 * p1 + 0.8 * p2, 2)
+
+    return p1, p2, cbql, sync_note
 
 
 def _load_cycle_config() -> dict[str, Any]:
@@ -551,25 +602,91 @@ def _run_inference(df_raw: pd.DataFrame) -> tuple[list[dict[str, Any]], float]:
 # ---------------------------------------------------------------------------
 # Health & Metadata
 # ---------------------------------------------------------------------------
+class LoginRequest(BaseModel):
+    username: str
+    password: str
+
+
+@app.post("/api/login")
+@app.post("/auth/login")
+def login_for_access_token(payload: LoginRequest) -> dict[str, Any]:
+    """Xác thực tài khoản và cấp JWT HS256 (chống giả mạo Header phân quyền)."""
+    user = authenticate_demo_user(payload.username, payload.password)
+    if user is None:
+        raise HTTPException(
+            status_code=401,
+            detail="Sai tên đăng nhập hoặc mật khẩu. Hãy thử cbcnv / quanly / admin (MK: 123456).",
+        )
+    token = create_access_token(user, expires_in=JWT_EXPIRES_SECONDS)
+    _append_audit(
+        user.display_name,
+        "Xác thực",
+        "Đăng nhập JWT",
+        f"Tài khoản '{user.username}' (vai trò: {user.role}) đăng nhập thành công.",
+    )
+    return {
+        "access_token": token,
+        "token_type": "bearer",
+        "expires_in": JWT_EXPIRES_SECONDS,
+        "user": {
+            "username": user.username,
+            "role": user.role,
+            "ma_nv": user.ma_nv,
+            "ho_ten": user.ho_ten,
+            "displayName": user.display_name,
+            "title": user.title,
+            "shortRole": user.short_role,
+        },
+    }
+
+
+@app.get("/api/me")
+def get_me(current_user: AuthenticatedUser = Depends(get_current_user)) -> dict[str, Any]:
+    return {
+        "username": current_user.username,
+        "role": current_user.role,
+        "ma_nv": current_user.ma_nv,
+        "ho_ten": current_user.ho_ten,
+        "displayName": current_user.display_name,
+        "title": current_user.title,
+        "shortRole": current_user.short_role,
+    }
+
+
+@app.get("/benchmark/ablation")
+def get_ablation_benchmark(
+    current_user: AuthenticatedUser = Depends(require_roles("hr")),
+) -> dict[str, Any]:
+    """Trả về báo cáo Ablation Study (Chống Data Leakage) & Benchmark CPU / IBM HR cho HR Admin."""
+    if not BENCHMARK_REPORT_PATH.exists():
+        raise HTTPException(
+            status_code=404,
+            detail="Chưa có tệp backend/benchmark_report.json. Vui lòng chạy 'python backend/ablation_benchmark.py'.",
+        )
+    with open(BENCHMARK_REPORT_PATH, "r", encoding="utf-8") as f:
+        return json.load(f)
+
+
 @app.get("/health")
 def health_check() -> dict[str, str]:
     return {"status": "ok", "model": state.metadata.get("best_model", "not_loaded")}
 
 
 @app.get("/settings/cycle")
-def get_evaluation_cycle() -> dict[str, Any]:
+def get_evaluation_cycle(
+    current_user: AuthenticatedUser = Depends(get_current_user),
+) -> dict[str, Any]:
     return _load_cycle_config()
 
 
 @app.put("/settings/cycle")
 def update_evaluation_cycle(
     payload: EvaluationCycleIn,
-    x_user_role: str | None = Header(default=None),
+    current_user: AuthenticatedUser = Depends(require_roles("hr")),
 ) -> dict[str, Any]:
-    _require_roles(x_user_role, {"hr"})
     saved = _save_cycle_config(payload.model_dump())
     _append_audit(
-        payload.updated_by or "HR Admin",
+        payload.updated_by or current_user.display_name,
         "Kỳ đánh giá",
         "Mở đợt đánh giá" if payload.is_open else "Đóng & Khóa đợt đánh giá",
         f"Kỳ Tháng {payload.thang}/{payload.nam} (Từ ngày {payload.from_day} đến {payload.to_day}).",
@@ -580,14 +697,15 @@ def update_evaluation_cycle(
 @app.get("/audit-logs")
 def get_audit_logs(
     limit: int = Query(100, ge=1, le=300),
-    x_user_role: str | None = Header(default=None),
+    current_user: AuthenticatedUser = Depends(require_roles("hr")),
 ) -> list[dict[str, Any]]:
-    _require_roles(x_user_role, {"hr"})
     return _load_audit_logs()[:limit]
 
 
 @app.get("/metadata")
-def get_metadata() -> dict[str, Any]:
+def get_metadata(
+    current_user: AuthenticatedUser = Depends(get_current_user),
+) -> dict[str, Any]:
     comp_path = METRICS_DIR / "model_comparison.csv"
     ibm_path = METRICS_DIR / "ibm_hr_benchmark.csv"
     fair_path = METRICS_DIR / "fairness_audit.json"
@@ -606,7 +724,11 @@ def get_metadata() -> dict[str, Any]:
 # CRUD Tiêu chí đánh giá (/criteria)
 # ---------------------------------------------------------------------------
 @app.get("/criteria")
-def list_criteria(active_only: bool = False, db: Session = Depends(get_db)) -> list[dict[str, Any]]:
+def list_criteria(
+    active_only: bool = False,
+    db: Session = Depends(get_db),
+    current_user: AuthenticatedUser = Depends(get_current_user),
+) -> list[dict[str, Any]]:
     q = db.query(EvaluationCriterion)
     if active_only:
         q = q.filter(EvaluationCriterion.is_active == True)  # noqa: E712
@@ -629,14 +751,13 @@ def list_criteria(active_only: bool = False, db: Session = Depends(get_db)) -> l
 def create_criterion(
     payload: CriterionIn,
     db: Session = Depends(get_db),
-    x_user_role: str | None = Header(default=None),
+    current_user: AuthenticatedUser = Depends(require_roles("hr")),
 ) -> dict[str, Any]:
-    _require_roles(x_user_role, {"hr"})
     item = EvaluationCriterion(**payload.model_dump())
     db.add(item)
     db.commit()
     db.refresh(item)
-    _append_audit("HR Admin", "Tiêu chí", "Thêm tiêu chí mới", f"#{item.id} – {item.ten_tieu_chi} (Trọng số {item.trong_so})")
+    _append_audit(current_user.display_name, "Tiêu chí", "Thêm tiêu chí mới", f"#{item.id} – {item.ten_tieu_chi} (Trọng số {item.trong_so})")
     return {"id": item.id, "message": "Đã thêm tiêu chí mới."}
 
 
@@ -645,9 +766,8 @@ def update_criterion(
     cid: int,
     payload: CriterionIn,
     db: Session = Depends(get_db),
-    x_user_role: str | None = Header(default=None),
+    current_user: AuthenticatedUser = Depends(require_roles("hr")),
 ) -> dict[str, Any]:
-    _require_roles(x_user_role, {"hr"})
     item = db.query(EvaluationCriterion).filter(EvaluationCriterion.id == cid).first()
     if not item:
         raise HTTPException(status_code=404, detail="Không tìm thấy tiêu chí.")
@@ -661,15 +781,14 @@ def update_criterion(
 def delete_criterion(
     cid: int,
     db: Session = Depends(get_db),
-    x_user_role: str | None = Header(default=None),
+    current_user: AuthenticatedUser = Depends(require_roles("hr")),
 ) -> dict[str, Any]:
-    _require_roles(x_user_role, {"hr"})
     item = db.query(EvaluationCriterion).filter(EvaluationCriterion.id == cid).first()
     if not item:
         raise HTTPException(status_code=404, detail="Không tìm thấy tiêu chí.")
     db.delete(item)
     db.commit()
-    _append_audit("HR Admin", "Tiêu chí", "Xóa tiêu chí", f"Đã xóa tiêu chí #{cid} ({item.ten_tieu_chi})")
+    _append_audit(current_user.display_name, "Tiêu chí", "Xóa tiêu chí", f"Đã xóa tiêu chí #{cid} ({item.ten_tieu_chi})")
     return {"id": cid, "message": "Đã xóa tiêu chí."}
 
 
@@ -680,14 +799,13 @@ def delete_criterion(
 def list_employees(
     don_vi: str | None = None,
     db: Session = Depends(get_db),
-    x_user_role: str | None = Header(default=None, alias="X-User-Role"),
-    x_user_ma_nv: str | None = Header(default=None, alias="X-User-MaNv"),
+    current_user: AuthenticatedUser = Depends(get_current_user),
 ) -> list[dict[str, Any]]:
     q = db.query(EmployeeProfile)
-    if (x_user_role or "").strip().lower() == "employee":
-        if not (x_user_ma_nv or "").strip():
-            raise HTTPException(status_code=403, detail="Thiếu mã nhân viên xác thực (X-User-MaNv).")
-        q = q.filter(EmployeeProfile.ma_nv == x_user_ma_nv.strip())
+    if current_user.role == "employee":
+        if not current_user.ma_nv:
+            raise HTTPException(status_code=403, detail="Tài khoản nhân viên chưa gắn mã nhân sự hợp lệ.")
+        q = q.filter(EmployeeProfile.ma_nv == current_user.ma_nv)
     elif don_vi and don_vi != "Tất cả":
         q = q.filter(EmployeeProfile.don_vi == don_vi)
     emps = q.order_by(EmployeeProfile.ma_nv.asc()).all()
@@ -719,9 +837,8 @@ def list_employees(
 def create_employee(
     payload: EmployeeIn,
     db: Session = Depends(get_db),
-    x_user_role: str | None = Header(default=None),
+    current_user: AuthenticatedUser = Depends(require_roles("hr")),
 ) -> dict[str, Any]:
-    _require_roles(x_user_role, {"hr"})
     if db.query(EmployeeProfile).filter(EmployeeProfile.ma_nv == payload.ma_nv).first():
         raise HTTPException(status_code=400, detail="Mã nhân viên đã tồn tại.")
     emp = EmployeeProfile(**payload.model_dump())
@@ -735,19 +852,17 @@ def update_employee(
     ma_nv: str,
     payload: EmployeeIn,
     db: Session = Depends(get_db),
-    x_user_role: str | None = Header(default=None, alias="X-User-Role"),
-    x_user_ma_nv: str | None = Header(default=None, alias="X-User-MaNv"),
+    current_user: AuthenticatedUser = Depends(get_current_user),
 ) -> dict[str, Any]:
-    role = (x_user_role or "").strip().lower()
-    if role == "manager":
+    if current_user.role == "manager":
         raise HTTPException(status_code=403, detail="Chỉ HR Admin mới được chỉnh sửa hồ sơ nhân sự.")
-    if role == "employee":
-        if not x_user_ma_nv or x_user_ma_nv.strip() != ma_nv:
+    if current_user.role == "employee":
+        if not current_user.ma_nv or current_user.ma_nv != ma_nv:
             raise HTTPException(status_code=403, detail="Bạn chỉ được cập nhật thông tin liên hệ của chính mình.")
     emp = db.query(EmployeeProfile).filter(EmployeeProfile.ma_nv == ma_nv).first()
     if not emp:
         raise HTTPException(status_code=404, detail="Không tìm thấy nhân sự.")
-    if role == "employee":
+    if current_user.role == "employee":
         emp.email = payload.email
         emp.so_dien_thoai = payload.so_dien_thoai
     else:
@@ -761,9 +876,8 @@ def update_employee(
 def delete_employee(
     ma_nv: str,
     db: Session = Depends(get_db),
-    x_user_role: str | None = Header(default=None),
+    current_user: AuthenticatedUser = Depends(require_roles("hr")),
 ) -> dict[str, Any]:
-    _require_roles(x_user_role, {"hr"})
     emp = db.query(EmployeeProfile).filter(EmployeeProfile.ma_nv == ma_nv).first()
     if not emp:
         raise HTTPException(status_code=404, detail="Không tìm thấy nhân sự.")
@@ -792,14 +906,15 @@ def list_records(
     canh_bao: bool | None = None,
     limit: int = Query(500, ge=1, le=3000),
     db: Session = Depends(get_db),
-    x_user_role: str | None = Header(default=None, alias="X-User-Role"),
-    x_user_ma_nv: str | None = Header(default=None, alias="X-User-MaNv"),
+    current_user: AuthenticatedUser = Depends(get_current_user),
 ) -> list[dict[str, Any]]:
     q = db.query(EvaluationRecord)
-    if (x_user_role or "").strip().lower() == "employee":
-        if not (x_user_ma_nv or "").strip():
-            raise HTTPException(status_code=403, detail="Thiếu mã nhân viên xác thực (X-User-MaNv).")
-        q = q.filter(EvaluationRecord.ma_nv == x_user_ma_nv.strip())
+    if current_user.role == "employee":
+        if not current_user.ma_nv:
+            raise HTTPException(status_code=403, detail="Tài khoản nhân viên chưa gắn mã nhân sự hợp lệ.")
+        if ma_nv and ma_nv.strip() and ma_nv.strip() != current_user.ma_nv:
+            raise HTTPException(status_code=403, detail="Bạn chỉ được phép xem hồ sơ đánh giá của chính mình.")
+        q = q.filter(EvaluationRecord.ma_nv == current_user.ma_nv)
     elif ma_nv and ma_nv.strip():
         q = q.filter(EvaluationRecord.ma_nv == ma_nv.strip())
     if don_vi and don_vi != "Tất cả":
@@ -864,7 +979,15 @@ def list_records(
 
 
 @app.get("/records/{record_id}/tasks")
-def get_record_tasks(record_id: int, db: Session = Depends(get_db)) -> list[dict[str, Any]]:
+def get_record_tasks(
+    record_id: int,
+    db: Session = Depends(get_db),
+    current_user: AuthenticatedUser = Depends(get_current_user),
+) -> list[dict[str, Any]]:
+    if current_user.role == "employee":
+        rec = db.query(EvaluationRecord).filter(EvaluationRecord.id == record_id).first()
+        if rec and rec.ma_nv != current_user.ma_nv:
+            raise HTTPException(status_code=403, detail="Bạn chỉ được phép xem đầu việc trên phiếu của chính mình.")
     items = (
         db.query(EvaluationTaskItem)
         .filter(EvaluationTaskItem.record_id == record_id)
@@ -890,16 +1013,15 @@ def get_record_tasks(record_id: int, db: Session = Depends(get_db)) -> list[dict
 def delete_record(
     record_id: int,
     db: Session = Depends(get_db),
-    x_user_role: str | None = Header(default=None),
+    current_user: AuthenticatedUser = Depends(require_roles("hr")),
 ) -> dict[str, Any]:
-    _require_roles(x_user_role, {"hr"})
     rec = db.query(EvaluationRecord).filter(EvaluationRecord.id == record_id).first()
     if not rec:
         raise HTTPException(status_code=404, detail="Không tìm thấy phiếu đánh giá.")
     db.delete(rec)
     db.commit()
     _invalidate_caches()
-    _append_audit("HR Admin", "Phiếu đánh giá", "Xóa phiếu đánh giá", f"Đã xóa Phiếu #{record_id} của {rec.ho_ten} ({rec.ma_nv}, {rec.ky_danh_gia})")
+    _append_audit(current_user.display_name, "Phiếu đánh giá", "Xóa phiếu đánh giá", f"Đã xóa Phiếu #{record_id} của {rec.ho_ten} ({rec.ma_nv}, {rec.ky_danh_gia})")
     return {"id": record_id, "message": "Đã xóa phiếu đánh giá."}
 
 
@@ -908,9 +1030,8 @@ def update_form_workflow(
     record_id: int,
     payload: WorkflowActionIn,
     db: Session = Depends(get_db),
-    x_user_role: str | None = Header(default=None),
+    current_user: AuthenticatedUser = Depends(require_roles("manager", "hr")),
 ) -> dict[str, Any]:
-    _require_roles(x_user_role, {"manager", "hr"})
     cycle = _load_cycle_config()
     if not cycle.get("is_open", True):
         raise HTTPException(
@@ -942,26 +1063,28 @@ def update_form_workflow(
         else:
             rec.y_kien_cbql = f"{rec.y_kien_cbql} | [HR] {note_clean}".strip(" |")
 
-    score_changed = False
-    if payload.diem_phan_1 is not None:
-        rec.diem_phan_1 = round(float(payload.diem_phan_1), 2)
-        score_changed = True
-    if payload.diem_phan_2 is not None:
-        rec.diem_phan_2 = round(float(payload.diem_phan_2), 2)
-        score_changed = True
-    if payload.diem_cbql is not None:
-        rec.diem_cbql = round(float(payload.diem_cbql), 2)
-        if payload.diem_phan_2 is None:
-            # Đồng bộ lại Phần II theo công thức BM.01 (0.2*P1 + 0.8*P2 = CBQL) để không lệch điểm truyền thống
-            rec.diem_phan_2 = round(max(0.0, min(100.0, (rec.diem_cbql - 0.2 * rec.diem_phan_1) / 0.8)), 2)
+    score_changed = (
+        payload.diem_phan_1 is not None
+        or payload.diem_phan_2 is not None
+        or payload.diem_cbql is not None
+        or payload.vi_pham_ky_luat is not None
+    )
+    score_sync_note: str | None = None
+    if payload.diem_phan_1 is not None or payload.diem_phan_2 is not None or payload.diem_cbql is not None:
+        new_p1, new_p2, new_cbql, score_sync_note = _reconcile_bm01_scores(
+            cur_p1=float(rec.diem_phan_1),
+            cur_p2=float(rec.diem_phan_2),
+            req_p1=payload.diem_phan_1,
+            req_p2=payload.diem_phan_2,
+            req_cbql=payload.diem_cbql,
+        )
+        rec.diem_phan_1 = new_p1
+        rec.diem_phan_2 = new_p2
+        rec.diem_cbql = new_cbql
         if payload.vai_tro == "Người kiểm tra":
             rec.diem_nguoi_kiem_tra = rec.diem_cbql
-        score_changed = True
-    elif payload.diem_phan_1 is not None or payload.diem_phan_2 is not None:
-        rec.diem_cbql = round(min(100.0, 0.2 * rec.diem_phan_1 + 0.8 * rec.diem_phan_2), 2)
     if payload.vi_pham_ky_luat is not None:
         rec.vi_pham_ky_luat = int(payload.vi_pham_ky_luat)
-        score_changed = True
 
     if score_changed:
         row_df = pd.DataFrame(
@@ -1006,9 +1129,9 @@ def update_form_workflow(
 
     db.commit()
     _invalidate_caches()
-    score_note = f" · CBQL chấm lại: {rec.diem_cbql}% (AI: {rec.xep_loai_ai})" if score_changed else ""
+    score_note = f" · CBQL chấm lại: {rec.diem_cbql}% (P1: {rec.diem_phan_1}%, P2: {rec.diem_phan_2}%, AI: {rec.xep_loai_ai})" if score_changed else ""
     _append_audit(
-        payload.vai_tro or "CBQL",
+        current_user.display_name,
         "Duyệt phiếu",
         f"Chuyển trạng thái → {payload.trang_thai_moi}",
         f"Phiếu #{rec.id} – {rec.ho_ten} ({rec.ma_nv}){score_note} · Ghi chú: {note_clean or 'Không có'}",
@@ -1016,10 +1139,13 @@ def update_form_workflow(
     return {
         "id": rec.id,
         "trang_thai_duyet": rec.trang_thai_duyet,
+        "diem_phan_1": rec.diem_phan_1,
+        "diem_phan_2": rec.diem_phan_2,
         "diem_cbql": rec.diem_cbql,
         "diem_truyen_thong": rec.diem_truyen_thong,
         "xep_loai_ai": rec.xep_loai_ai,
         "shap_summary_vi": rec.shap_summary_vi,
+        "score_sync_note": score_sync_note,
     }
 
 
@@ -1027,10 +1153,8 @@ def update_form_workflow(
 def predict_single(
     payload: SingleEvalInput,
     db: Session = Depends(get_db),
-    x_user_role: str | None = Header(default=None, alias="X-User-Role"),
-    x_user_ma_nv: str | None = Header(default=None, alias="X-User-MaNv"),
+    current_user: AuthenticatedUser = Depends(get_current_user),
 ) -> dict[str, Any]:
-    role = (x_user_role or "").strip().lower()
     if payload.save_to_db:
         if payload.so_dau_viec_chuyen_mon == 0:
             raise HTTPException(
@@ -1043,14 +1167,17 @@ def predict_single(
                 status_code=403,
                 detail=f"Kỳ đánh giá Tháng {cycle['thang']}/{cycle['nam']} hiện đang đóng. Vui lòng chờ Phòng Hành chính Nhân sự mở đợt mới.",
             )
-        if role == "employee":
-            if x_user_ma_nv and payload.ma_nv != x_user_ma_nv.strip():
+        if current_user.role == "employee":
+            if not current_user.ma_nv or payload.ma_nv != current_user.ma_nv:
                 raise HTTPException(status_code=403, detail="Bạn chỉ được nộp phiếu đánh giá cho chính tài khoản của mình.")
             if payload.thang != int(cycle["thang"]) or payload.nam != int(cycle["nam"]):
                 raise HTTPException(
                     status_code=422,
                     detail=f"Hiện chỉ đang mở nộp phiếu cho kỳ Tháng {cycle['thang']}/{cycle['nam']}.",
                 )
+    elif current_user.role == "employee":
+        if payload.ma_nv != "SIM001" and current_user.ma_nv and payload.ma_nv != current_user.ma_nv:
+            raise HTTPException(status_code=403, detail="Bạn chỉ được xem dự đoán cho hồ sơ của chính mình.")
 
     row_dict = payload.model_dump(exclude={"save_to_db", "tasks", "y_kien_tu_danh_gia", "y_kien_nguoi_kiem_tra", "y_kien_cbql", "trang_thai_duyet"})
     row_dict["ky_danh_gia"] = f"{payload.thang:02d}/{payload.nam}"
@@ -1157,7 +1284,10 @@ def predict_single(
 
 
 @app.post("/predict/counterfactual")
-def predict_counterfactual(payload: SingleEvalInput) -> dict[str, Any]:
+def predict_counterfactual(
+    payload: SingleEvalInput,
+    current_user: AuthenticatedUser = Depends(get_current_user),
+) -> dict[str, Any]:
     if state.pipeline is None or state.label_encoder is None:
         _load_artifacts()
     row_dict = payload.model_dump(exclude={"save_to_db", "tasks", "y_kien_tu_danh_gia", "y_kien_nguoi_kiem_tra", "y_kien_cbql", "trang_thai_duyet"})
@@ -1201,9 +1331,8 @@ def _read_csv_safe(raw_bytes: bytes) -> pd.DataFrame:
 @app.post("/predict/batch")
 async def predict_batch(
     file: UploadFile = File(...),
-    x_user_role: str | None = Header(default=None, alias="X-User-Role"),
+    current_user: AuthenticatedUser = Depends(require_roles("manager", "hr")),
 ) -> dict[str, Any]:
-    _require_roles(x_user_role, {"manager", "hr"})
     raw_bytes = await file.read()
     df = _read_csv_safe(raw_bytes)
 
@@ -1279,10 +1408,9 @@ class BatchDbRequest(BaseModel):
 def predict_batch_from_db(
     payload: BatchDbRequest,
     db: Session = Depends(get_db),
-    x_user_role: str | None = Header(default=None),
+    current_user: AuthenticatedUser = Depends(require_roles("manager", "hr")),
 ) -> dict[str, Any]:
     """Chạy đánh giá hàng loạt trực tiếp trên CSDL thật của công ty theo Đơn vị & Kỳ đánh giá."""
-    _require_roles(x_user_role, {"manager", "hr"})
     q = db.query(EvaluationRecord)
     if payload.don_vi and payload.don_vi not in ("Tất cả", "ALL"):
         q = q.filter(EvaluationRecord.don_vi == payload.don_vi)
@@ -1353,7 +1481,9 @@ def predict_batch_from_db(
 
 
 @app.post("/predict/demo")
-def predict_demo_200() -> dict[str, Any]:
+def predict_demo_200(
+    current_user: AuthenticatedUser = Depends(require_roles("manager", "hr")),
+) -> dict[str, Any]:
     with _STATE_LOCK:
         if state.cache_demo is not None:
             return {**state.cache_demo, "elapsed_ms": 0.2, "cached": True}
@@ -1379,7 +1509,13 @@ def predict_demo_200() -> dict[str, Any]:
 
 
 @app.post("/assistant/ask")
-def ask_assistant(payload: AssistantQuery, db: Session = Depends(get_db)) -> dict[str, Any]:
+def ask_assistant(
+    payload: AssistantQuery,
+    db: Session = Depends(get_db),
+    current_user: AuthenticatedUser = Depends(get_current_user),
+) -> dict[str, Any]:
+    if current_user.role == "employee" and current_user.ma_nv and payload.ma_nv != current_user.ma_nv:
+        raise HTTPException(status_code=403, detail="Bạn chỉ được hỏi trợ lý về hồ sơ của chính mình.")
     rows = (
         db.query(EvaluationRecord)
         .filter(EvaluationRecord.ma_nv == payload.ma_nv)
@@ -1490,9 +1626,8 @@ def _get_arena_model_specs() -> list[dict[str, Any]]:
 @app.post("/model/refresh-benchmark")
 def refresh_benchmark_metrics(
     db: Session = Depends(get_db),
-    x_user_role: str | None = Header(default=None),
+    current_user: AuthenticatedUser = Depends(require_roles("hr")),
 ) -> dict[str, Any]:
-    _require_roles(x_user_role, {"hr"})
     """
     Cập nhật trực tiếp các tệp báo cáo Benchmark (5 mô hình tiêu biểu trên dữ liệu thật SQLite + IBM HR)
     và Fairness Audit + Calibration cho trang Phân tích Hiệu quả AI.
@@ -1661,11 +1796,13 @@ def refresh_benchmark_metrics(
             json.dump(meta, f, ensure_ascii=False, indent=2)
         state.metadata = meta
 
-    return get_metadata()
+    return get_metadata(current_user=current_user)
 
 
 @app.get("/model/catalog")
-def get_model_catalog() -> list[dict[str, str]]:
+def get_model_catalog(
+    current_user: AuthenticatedUser = Depends(get_current_user),
+) -> list[dict[str, str]]:
     return [{"key": s["key"], "name": s["name"], "vendor": s["vendor"]} for s in _get_arena_model_specs()]
 
 
@@ -1673,9 +1810,8 @@ def get_model_catalog() -> list[dict[str, str]]:
 def retrain_model(
     payload: RetrainRequest,
     db: Session = Depends(get_db),
-    x_user_role: str | None = Header(default=None),
+    current_user: AuthenticatedUser = Depends(require_roles("hr")),
 ) -> dict[str, Any]:
-    _require_roles(x_user_role, {"hr"})
     """
     Huấn luyện lại 1 mô hình được chọn HOẶC chạy đồng thời tất cả 9 mô hình AI hàng đầu thế giới
     trên nhiều kịch bản dữ liệu khác nhau (Toàn hệ thống, từng công ty, dữ liệu nhỏ 300 mẫu,
@@ -1954,10 +2090,9 @@ def retrain_model(
 async def arena_custom_csv(
     file: UploadFile = File(...),
     model_key: str = Query("all"),
-    x_user_role: str | None = Header(default=None, alias="X-User-Role"),
+    current_user: AuthenticatedUser = Depends(require_roles("hr")),
 ) -> dict[str, Any]:
     """Chạy Đấu trường 9 mô hình AI trực tiếp trên bất kỳ tệp CSV nào người dùng tải lên."""
-    _require_roles(x_user_role, {"hr"})
     from imblearn.over_sampling import SMOTE
     from imblearn.pipeline import Pipeline as ImbPipeline
     from sklearn.compose import ColumnTransformer
@@ -2135,8 +2270,14 @@ def _save_commitments(items: list[dict[str, Any]]) -> None:
 
 
 @app.get("/assistant/draft/{ma_nv}")
-def build_work_draft(ma_nv: str, db: Session = Depends(get_db)) -> dict[str, Any]:
+def build_work_draft(
+    ma_nv: str,
+    db: Session = Depends(get_db),
+    current_user: AuthenticatedUser = Depends(get_current_user),
+) -> dict[str, Any]:
     """Mục 1: Gom báo cáo công việc trong kỳ thành bản nháp kèm nguồn để nhân viên kiểm tra & xác nhận."""
+    if current_user.role == "employee" and current_user.ma_nv and ma_nv != current_user.ma_nv:
+        raise HTTPException(status_code=403, detail="Bạn chỉ được gom bản nháp công việc cho chính tài khoản của mình.")
     emp = db.query(EmployeeProfile).filter(EmployeeProfile.ma_nv == ma_nv).first()
     if not emp:
         raise HTTPException(status_code=404, detail="Không tìm thấy hồ sơ nhân sự.")
@@ -2229,7 +2370,10 @@ class PrecheckInput(BaseModel):
 
 
 @app.post("/forms/precheck")
-def precheck_evaluation_form(payload: PrecheckInput) -> dict[str, Any]:
+def precheck_evaluation_form(
+    payload: PrecheckInput,
+    current_user: AuthenticatedUser = Depends(get_current_user),
+) -> dict[str, Any]:
     """Mục 2: Kiểm tra chất lượng phiếu trước khi gửi (nhắc mục thiếu kết quả, mô tả chung chung, điểm tự chấm thiếu căn cứ)."""
     issues: list[dict[str, str]] = []
     generic_phrases = ("làm việc", "hoàn thành công việc", "tốt", "ok", "bình thường", "đạt yêu cầu")
@@ -2307,10 +2451,9 @@ def precheck_evaluation_form(payload: PrecheckInput) -> dict[str, Any]:
 def get_manager_grading_assist(
     record_id: int,
     db: Session = Depends(get_db),
-    x_user_role: str | None = Header(default=None),
+    current_user: AuthenticatedUser = Depends(require_roles("manager", "hr")),
 ) -> dict[str, Any]:
     """Mục 3 & 4: Trợ lý hỗ trợ Quản lý chấm (tóm tắt, gợi ý điểm CBQL, nháp nhận xét 1 chạm & soi mâu thuẫn điểm–nhận xét)."""
-    _require_roles(x_user_role, {"manager", "hr"})
     rec = db.query(EvaluationRecord).filter(EvaluationRecord.id == record_id).first()
     if not rec:
         raise HTTPException(status_code=404, detail="Không tìm thấy phiếu đánh giá.")
@@ -2438,14 +2581,15 @@ class CommitmentUpdate(BaseModel):
 def list_commitments(
     ma_nv: str | None = None,
     don_vi: str | None = None,
-    x_user_role: str | None = Header(default=None, alias="X-User-Role"),
-    x_user_ma_nv: str | None = Header(default=None, alias="X-User-MaNv"),
+    current_user: AuthenticatedUser = Depends(get_current_user),
 ) -> list[dict[str, Any]]:
     items = _load_commitments()
-    if (x_user_role or "").strip().lower() == "employee":
-        if not (x_user_ma_nv or "").strip():
-            raise HTTPException(status_code=403, detail="Thiếu mã nhân viên xác thực (X-User-MaNv).")
-        items = [x for x in items if x.get("ma_nv") == x_user_ma_nv.strip()]
+    if current_user.role == "employee":
+        if not current_user.ma_nv:
+            raise HTTPException(status_code=403, detail="Tài khoản nhân viên chưa gắn mã nhân sự hợp lệ.")
+        if ma_nv and ma_nv.strip() and ma_nv.strip() != current_user.ma_nv:
+            raise HTTPException(status_code=403, detail="Bạn chỉ được phép xem cam kết của chính mình.")
+        items = [x for x in items if x.get("ma_nv") == current_user.ma_nv]
     elif ma_nv:
         items = [x for x in items if x.get("ma_nv") == ma_nv]
     if don_vi and don_vi not in ("Tất cả", "ALL"):
@@ -2457,11 +2601,10 @@ def list_commitments(
 def create_commitment(
     payload: CommitmentIn,
     db: Session = Depends(get_db),
-    x_user_role: str | None = Header(default=None, alias="X-User-Role"),
-    x_user_ma_nv: str | None = Header(default=None, alias="X-User-MaNv"),
+    current_user: AuthenticatedUser = Depends(get_current_user),
 ) -> dict[str, Any]:
-    if (x_user_role or "").strip().lower() == "employee":
-        if not (x_user_ma_nv or "").strip() or payload.ma_nv != x_user_ma_nv.strip():
+    if current_user.role == "employee":
+        if not current_user.ma_nv or payload.ma_nv != current_user.ma_nv:
             raise HTTPException(status_code=403, detail="Bạn chỉ được chốt cam kết cho chính mình.")
     emp = db.query(EmployeeProfile).filter(EmployeeProfile.ma_nv == payload.ma_nv).first()
     if not emp:
@@ -2493,8 +2636,7 @@ def create_commitment(
 def update_commitment_status(
     cid: int,
     payload: CommitmentUpdate,
-    x_user_role: str | None = Header(default=None, alias="X-User-Role"),
-    x_user_ma_nv: str | None = Header(default=None, alias="X-User-MaNv"),
+    current_user: AuthenticatedUser = Depends(get_current_user),
 ) -> dict[str, Any]:
     if payload.status not in ("Đang thực hiện", "Hoàn thành"):
         raise HTTPException(status_code=422, detail="Trạng thái cam kết chỉ nhận 'Đang thực hiện' hoặc 'Hoàn thành'.")
@@ -2502,8 +2644,8 @@ def update_commitment_status(
         items = _load_commitments_unlocked()
         for x in items:
             if int(x.get("id", -1)) == cid:
-                if (x_user_role or "").strip().lower() == "employee" and (x_user_ma_nv or "").strip():
-                    if x.get("ma_nv") != x_user_ma_nv.strip():
+                if current_user.role == "employee":
+                    if not current_user.ma_nv or x.get("ma_nv") != current_user.ma_nv:
                         raise HTTPException(status_code=403, detail="Bạn chỉ được cập nhật cam kết của chính mình.")
                 x["status"] = payload.status
                 _atomic_write_json(COMMITMENTS_PATH, items)
@@ -2515,10 +2657,9 @@ def update_commitment_status(
 def commitments_department_summary(
     don_vi: str | None = None,
     db: Session = Depends(get_db),
-    x_user_role: str | None = Header(default=None),
+    current_user: AuthenticatedUser = Depends(require_roles("manager", "hr")),
 ) -> dict[str, Any]:
     """Mục 6: Tổng hợp cam kết chưa hoàn thành, khó khăn chung và nhu cầu đào tạo theo từng cặp (Công ty, Phòng ban)."""
-    _require_roles(x_user_role, {"manager", "hr"})
     items = _load_commitments()
     if don_vi and don_vi not in ("Tất cả", "ALL"):
         items = [x for x in items if x.get("don_vi") == don_vi]

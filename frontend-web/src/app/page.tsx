@@ -27,7 +27,7 @@ import {
   Users,
   Zap,
 } from "lucide-react";
-import { api, setApiAuthContext } from "@/lib/api";
+import { api, getAuthToken, setAuthToken, setUnauthorizedHandler } from "@/lib/api";
 import EmployeePortalView from "@/components/EmployeePortalView";
 import SummaryAIView from "@/components/SummaryAIView";
 import EvaluationFormView from "@/components/EvaluationFormView";
@@ -162,6 +162,8 @@ export default function HomePage() {
   const [username, setUsername] = useState("admin");
   const [password, setPassword] = useState("123456");
   const [loginErr, setLoginErr] = useState("");
+  const [loggingIn, setLoggingIn] = useState(false);
+  const [sessionToast, setSessionToast] = useState<string | null>(null);
 
   const [nav, setNav] = useState<NavKey>("summary");
   const [health, setHealth] = useState<{ status: string; model: string } | null>(null);
@@ -172,6 +174,12 @@ export default function HomePage() {
   const avatarRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    setUnauthorizedHandler((reason) => {
+      setUser(null);
+      setAvatarMenuOpen(false);
+      setSessionToast(reason || "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.");
+    });
+
     const savedPrefs = localStorage.getItem("hr_web_prefs");
     if (savedPrefs) {
       try {
@@ -181,17 +189,38 @@ export default function HomePage() {
       }
     }
     const saved = localStorage.getItem("hr_insight_user");
-    if (saved) {
+    const token = getAuthToken();
+    if (saved && token) {
       try {
         const parsed: DemoAccount = JSON.parse(saved);
-        setApiAuthContext(parsed.role, parsed.role === "employee" ? "HC00001" : null);
         setUser(parsed);
         setNav(ROLE_CONFIG[parsed.role].defaultNav);
+        api
+          .me()
+          .then((fresh) => {
+            const synced: DemoAccount = {
+              username: fresh.username,
+              password: "",
+              displayName: fresh.displayName,
+              title: fresh.title,
+              role: fresh.role,
+              shortRole: fresh.shortRole,
+            };
+            setUser(synced);
+            localStorage.setItem("hr_insight_user", JSON.stringify(synced));
+          })
+          .catch(() => {
+            // 401 handler đã tự động dọn phiên và đưa về trang đăng nhập
+          });
       } catch {
         localStorage.removeItem("hr_insight_user");
+        setAuthToken(null);
       }
+    } else if (saved && !token) {
+      localStorage.removeItem("hr_insight_user");
     }
     api.health().then(setHealth).catch(() => setHealth(null));
+    return () => setUnauthorizedHandler(null);
   }, []);
 
   useEffect(() => {
@@ -204,26 +233,37 @@ export default function HomePage() {
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
-  const handleLogin = (e?: React.FormEvent, quickAcc?: DemoAccount) => {
+  const handleLogin = async (e?: React.FormEvent, quickAcc?: DemoAccount) => {
     if (e) e.preventDefault();
     const u = quickAcc ? quickAcc.username : username.trim();
-    const savedMap = JSON.parse(localStorage.getItem("hr_demo_passwords") || "{}");
-    const p = quickAcc ? savedMap[quickAcc.username] || quickAcc.password : password;
-    const found = DEMO_ACCOUNTS.find((a) => a.username === u && (savedMap[a.username] || a.password) === p);
-    if (!found) {
-      setLoginErr("Sai tên đăng nhập hoặc mật khẩu. Hãy thử cbcnv / quanly / admin (MK: 123456).");
-      return;
-    }
+    const p = quickAcc ? quickAcc.password : password;
+    setLoggingIn(true);
     setLoginErr("");
-    setApiAuthContext(found.role, found.role === "employee" ? "HC00001" : null);
-    setUser(found);
-    setNav(ROLE_CONFIG[found.role].defaultNav);
-    localStorage.setItem("hr_insight_user", JSON.stringify(found));
+    setSessionToast(null);
+    try {
+      const res = await api.login(u, p);
+      setAuthToken(res.access_token);
+      const loggedUser: DemoAccount = {
+        username: res.user.username,
+        password: "",
+        displayName: res.user.displayName,
+        title: res.user.title,
+        role: res.user.role,
+        shortRole: res.user.shortRole,
+      };
+      setUser(loggedUser);
+      setNav(ROLE_CONFIG[loggedUser.role].defaultNav);
+      localStorage.setItem("hr_insight_user", JSON.stringify(loggedUser));
+    } catch (err: any) {
+      setLoginErr(err?.message || "Sai tên đăng nhập hoặc mật khẩu. Hãy thử cbcnv / quanly / admin (MK: 123456).");
+    } finally {
+      setLoggingIn(false);
+    }
   };
 
   const handleLogout = () => {
     localStorage.removeItem("hr_insight_user");
-    setApiAuthContext(null, null);
+    setAuthToken(null);
     setUser(null);
     setAvatarMenuOpen(false);
   };
@@ -334,6 +374,18 @@ export default function HomePage() {
             </div>
 
             <div className="apple-card rounded-2xl p-6 space-y-5">
+              {sessionToast && (
+                <div className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2.5 flex items-center justify-between gap-2 font-medium">
+                  <span>{sessionToast}</span>
+                  <button
+                    type="button"
+                    onClick={() => setSessionToast(null)}
+                    className="text-amber-700 hover:text-amber-950 font-semibold shrink-0 cursor-pointer"
+                  >
+                    Đóng
+                  </button>
+                </div>
+              )}
               <form onSubmit={handleLogin} className="space-y-4">
                 <div>
                   <label className="block text-xs font-semibold text-slate-600 mb-1.5">Tên đăng nhập</label>
@@ -367,9 +419,10 @@ export default function HomePage() {
                 )}
                 <button
                   type="submit"
-                  className="w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2.5 rounded-lg text-sm transition flex items-center justify-center gap-2 cursor-pointer"
+                  disabled={loggingIn}
+                  className="w-full bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white font-semibold py-2.5 rounded-lg text-sm transition flex items-center justify-center gap-2 cursor-pointer"
                 >
-                  Đăng nhập hệ thống <ArrowRight className="w-4 h-4" />
+                  {loggingIn ? "Đang xác thực JWT..." : "Đăng nhập hệ thống"} <ArrowRight className="w-4 h-4" />
                 </button>
               </form>
 
@@ -427,7 +480,6 @@ export default function HomePage() {
     "settings",
   ]);
   const activeNav: NavKey = allowedNavs.has(nav) ? nav : currentRole.defaultNav;
-  setApiAuthContext(user.role, user.role === "employee" ? "HC00001" : null);
   const fontCls = webPrefs.fontSize === "sm" ? "text-xs" : webPrefs.fontSize === "lg" ? "text-base" : "text-sm";
   const initialLetter =
     user.displayName

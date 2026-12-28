@@ -171,6 +171,34 @@ export default function ApprovalWorkflowView() {
   const [editP2, setEditP2] = useState<number>(85);
   const [editCbql, setEditCbql] = useState<number>(85);
   const [editDiscipline, setEditDiscipline] = useState<number>(0);
+  const [syncWarning, setSyncWarning] = useState<string | null>(null);
+
+  const syncFromCbql = (p1Val: number, targetCbql: number) => {
+    const p1 = Math.max(0, Math.min(100, Number(p1Val) || 0));
+    const clampedTarget = Math.max(0, Math.min(100, Number(targetCbql) || 0));
+    const rawP2 = (clampedTarget - 0.2 * p1) / 0.8;
+    if (rawP2 > 100) {
+      const maxCbql = Math.round((0.2 * p1 + 80) * 100) / 100;
+      setEditP2(100);
+      setEditCbql(maxCbql);
+      setSyncWarning(
+        `Với Phần I = ${p1}%, Phần II đạt trần 100% nên Điểm CBQL tự động khóa ở mức tối đa khả thi ${maxCbql}% (20% Phần I + 80% Phần II).`
+      );
+    } else if (rawP2 < 0) {
+      const minCbql = Math.round(0.2 * p1 * 100) / 100;
+      setEditP2(0);
+      setEditCbql(minCbql);
+      setSyncWarning(
+        `Với Phần I = ${p1}%, Phần II chạm sàn 0% nên Điểm CBQL tự động khóa ở mức tối thiểu khả thi ${minCbql}% (20% Phần I + 80% Phần II).`
+      );
+    } else {
+      const p2 = Math.round(rawP2 * 100) / 100;
+      const synced = Math.round((0.2 * p1 + 0.8 * p2) * 100) / 100;
+      setEditP2(p2);
+      setEditCbql(synced);
+      setSyncWarning(null);
+    }
+  };
 
   useEffect(() => {
     if (!selectedRec) {
@@ -184,6 +212,7 @@ export default function ApprovalWorkflowView() {
     setEditP2(Number(selectedRec.diem_phan_2 ?? 85));
     setEditCbql(Number(selectedRec.diem_cbql ?? 85));
     setEditDiscipline(Number(selectedRec.vi_pham_ky_luat) === 1 ? 1 : 0);
+    setSyncWarning(null);
     setLoadingTasks(true);
     api
       .getRecordTasks(selectedRec.id, ctrl.signal)
@@ -262,7 +291,7 @@ export default function ApprovalWorkflowView() {
     setSubmitting(true);
     setMsg(null);
     try {
-      await api.updateWorkflow(selectedRec.id, {
+      const wfRes = await api.updateWorkflow(selectedRec.id, {
         trang_thai_moi: nextStepInfo.nextStatus,
         ghi_chu: note.trim() || "Đồng ý kết quả thực hiện công việc.",
         vai_tro: nextStepInfo.role,
@@ -271,9 +300,11 @@ export default function ApprovalWorkflowView() {
         diem_cbql: editCbql,
         vi_pham_ky_luat: editDiscipline,
       });
+      const finalScore = wfRes?.diem_cbql ?? editCbql;
+      const syncText = wfRes?.score_sync_note ? ` (${wfRes.score_sync_note})` : "";
       setMsg({
         type: "ok",
-        text: `Đã cập nhật điểm (${editCbql}%) & duyệt Phiếu #${selectedRec.id} (${selectedRec.ho_ten}) → "${nextStepInfo.nextStatus}".`,
+        text: `Đã cập nhật điểm (${finalScore}%) & duyệt Phiếu #${selectedRec.id} (${selectedRec.ho_ten}) → "${nextStepInfo.nextStatus}".${syncText}`,
       });
       const nextCandidate =
         filtered[currentIdx + 1]?.id ?? filtered[currentIdx - 1]?.id ?? null;
@@ -737,11 +768,7 @@ export default function ApprovalWorkflowView() {
                         <div className="flex flex-wrap items-center gap-1.5">
                           <button
                             type="button"
-                            onClick={() => {
-                              const sug = Number(mgrAssist.suggested_cbql_score);
-                              setEditCbql(sug);
-                              setEditP2(Math.max(0, Math.min(100, Math.round(((sug - 0.2 * editP1) / 0.8) * 10) / 10)));
-                            }}
+                            onClick={() => syncFromCbql(editP1, Number(mgrAssist.suggested_cbql_score))}
                             className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold transition cursor-pointer"
                           >
                             Áp dụng điểm gợi ý ({mgrAssist.suggested_cbql_score}%)
@@ -804,8 +831,9 @@ export default function ApprovalWorkflowView() {
                             const v = Math.max(0, Math.min(100, Number(e.target.value) || 0));
                             setEditP1(v);
                             setEditCbql(Math.round((0.2 * v + 0.8 * editP2) * 100) / 100);
+                            setSyncWarning(null);
                           }}
-                          className="w-full border border-slate-200 rounded-lg px-2.5 py-1.5 text-sm font-bold text-slate-800 bg-white"
+                          className="w-full border border-slate-200 rounded-lg px-2.5 py-1.5 text-sm font-bold text-slate-800 bg-white tabular-nums"
                         />
                       </div>
                       <div>
@@ -822,12 +850,16 @@ export default function ApprovalWorkflowView() {
                             const v = Math.max(0, Math.min(100, Number(e.target.value) || 0));
                             setEditP2(v);
                             setEditCbql(Math.round((0.2 * editP1 + 0.8 * v) * 100) / 100);
+                            setSyncWarning(null);
                           }}
-                          className="w-full border border-slate-200 rounded-lg px-2.5 py-1.5 text-sm font-bold text-slate-800 bg-white"
+                          className="w-full border border-slate-200 rounded-lg px-2.5 py-1.5 text-sm font-bold text-slate-800 bg-white tabular-nums"
                         />
                       </div>
                       <div>
-                        <label className="block text-[11px] font-semibold text-indigo-700 mb-1">
+                        <label
+                          className="block text-[11px] font-semibold text-blue-700 mb-1"
+                          title="Khi sửa trực tiếp Điểm CBQL, hệ thống tự động tính ngược Phần II theo công thức BM.01 (20% Phần I + 80% Phần II) và khóa trong biên [0–100%]."
+                        >
                           Điểm CBQL chấm (%)
                         </label>
                         <input
@@ -836,12 +868,18 @@ export default function ApprovalWorkflowView() {
                           max={100}
                           step={0.5}
                           value={editCbql}
-                          onChange={(e) =>
-                            setEditCbql(Math.max(0, Math.min(100, Number(e.target.value) || 0)))
-                          }
-                          className="w-full border border-indigo-300 rounded-lg px-2.5 py-1.5 text-sm font-extrabold text-indigo-700 bg-indigo-50/40"
+                          onChange={(e) => syncFromCbql(editP1, Number(e.target.value) || 0)}
+                          className="w-full border border-blue-300 rounded-lg px-2.5 py-1.5 text-sm font-extrabold text-blue-700 bg-blue-50/40 tabular-nums"
                         />
                       </div>
+                      <div className="sm:col-span-3 text-[11px] text-slate-500 tabular-nums">
+                        Công thức BM.01: <strong>Điểm CBQL = 20% Phần I + 80% Phần II</strong> (khoảng khả thi hiện tại: {(0.2 * editP1).toFixed(1)}% – {(0.2 * editP1 + 80).toFixed(1)}%).
+                      </div>
+                      {syncWarning && (
+                        <div className="sm:col-span-3 rounded-lg bg-amber-50 border border-amber-200 px-3 py-1.5 text-[11px] text-amber-900 font-medium">
+                          {syncWarning}
+                        </div>
+                      )}
                       <label className="sm:col-span-3 flex items-center gap-2 text-xs font-semibold text-rose-700 pt-1 cursor-pointer">
                         <input
                           type="checkbox"

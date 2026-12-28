@@ -1,5 +1,69 @@
 export type RoleKey = "employee" | "manager" | "hr";
 
+export interface AuthUser {
+  username: string;
+  role: RoleKey;
+  ma_nv: string | null;
+  ho_ten: string;
+  displayName: string;
+  title: string;
+  shortRole: string;
+}
+
+export interface LoginResponse {
+  access_token: string;
+  token_type: "bearer";
+  expires_in: number;
+  user: AuthUser;
+}
+
+export interface AblationConfigResult {
+  config_id: string;
+  label: string;
+  description: string;
+  num_features: number;
+  dropped_features: string[];
+  accuracy: number;
+  macro_f1: number;
+  macro_precision: number;
+  macro_recall: number;
+  roc_auc_ovr: number;
+  log_loss: number;
+  train_seconds: number;
+}
+
+export interface AblationBenchmarkReport {
+  generated_at: string;
+  dataset_rows: number;
+  train_rows: number;
+  test_rows: number;
+  split_seed: number;
+  ablation_configs: AblationConfigResult[];
+  cpu_benchmark: {
+    cpu_info: string;
+    cpu_cores: number;
+    total_records: number;
+    total_seconds: number;
+    ms_per_record: number;
+    records_per_second: number;
+  };
+  ibm_hr_summary: {
+    dataset: string;
+    rank: number | null;
+    total_models: number;
+    accuracy: number | null;
+    macro_f1: number | null;
+    roc_auc: number | null;
+    leaderboard: Array<{
+      model: string;
+      accuracy: number;
+      macro_f1: number;
+      roc_auc: number;
+    }>;
+  };
+  leakage_conclusion_vi: string;
+}
+
 export interface ShapFactor {
   feature: string;
   label_vi: string;

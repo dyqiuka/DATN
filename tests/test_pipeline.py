@@ -1,9 +1,10 @@
 """
-Kiểm thử tự động toàn bộ hệ thống HR-Insight AI (Data, ML, SHAP < 3s, FastAPI, Copilot).
+Kiểm thử tự động toàn bộ hệ thống HR-Insight AI (Data, ML, SHAP < 3s, FastAPI, JWT RBAC, BM.01 Bounds, Copilot).
 """
 
 from __future__ import annotations
 
+import base64
 import json
 import time
 from pathlib import Path
@@ -11,11 +12,19 @@ from pathlib import Path
 import pandas as pd
 from fastapi.testclient import TestClient
 
+from src.api.auth import AuthenticatedUser, create_access_token
 from src.api.main import app
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
 DEMO_CSV = ROOT_DIR / "data" / "demo" / "demo_180_nhan_su_T12_2026.csv"
 META_JSON = ROOT_DIR / "models" / "metadata.json"
+
+
+def _login_headers(client: TestClient, username: str = "admin", password: str = "123456") -> dict[str, str]:
+    r = client.post("/api/login", json={"username": username, "password": password})
+    assert r.status_code == 200, f"Login failed for {username}: {r.text}"
+    token = r.json()["access_token"]
+    return {"Authorization": f"Bearer {token}"}
 
 
 def test_dataset_and_model_targets():
@@ -32,7 +41,8 @@ def test_api_health_and_metadata():
         assert r_health.status_code == 200
         assert r_health.json()["status"] == "ok"
 
-        r_meta = client.get("/metadata")
+        headers = _login_headers(client, "admin")
+        r_meta = client.get("/metadata", headers=headers)
         assert r_meta.status_code == 200
         meta_json = r_meta.json()
         assert len(meta_json["model_comparison"]) >= 5
@@ -43,9 +53,10 @@ def test_api_health_and_metadata():
 def test_api_batch_200_under_3_seconds():
     assert DEMO_CSV.exists(), "Chưa có file demo 200 nhân sự"
     with TestClient(app) as client:
+        headers = _login_headers(client, "admin")
         t0 = time.perf_counter()
         with open(DEMO_CSV, "rb") as f:
-            resp = client.post("/predict/batch", files={"file": ("demo.csv", f, "text/csv")})
+            resp = client.post("/predict/batch", files={"file": ("demo.csv", f, "text/csv")}, headers=headers)
         total_s = time.perf_counter() - t0
         assert resp.status_code == 200
         data = resp.json()
@@ -56,8 +67,10 @@ def test_api_batch_200_under_3_seconds():
 
 def test_api_single_and_assistant():
     with TestClient(app) as client:
+        headers = _login_headers(client, "admin")
         r_single = client.post(
             "/predict/single",
+            headers=headers,
             json={
                 "ma_nv": "HC00999",
                 "ho_ten": "Nguyễn Văn Test",
@@ -79,6 +92,7 @@ def test_api_single_and_assistant():
 
         r_cf = client.post(
             "/predict/counterfactual",
+            headers=headers,
             json={
                 "ma_nv": "HC00999",
                 "ho_ten": "Nguyễn Văn Test",
@@ -98,6 +112,7 @@ def test_api_single_and_assistant():
 
         r_ask = client.post(
             "/assistant/ask",
+            headers=headers,
             json={"ma_nv": "HC00001", "question": "Tổng kết phong độ cả năm 2026?"},
         )
         assert r_ask.status_code == 200
@@ -106,9 +121,11 @@ def test_api_single_and_assistant():
 
 def test_crud_criteria_and_employees():
     with TestClient(app) as client:
+        headers = _login_headers(client, "admin")
         # Criteria CRUD
         r_c = client.post(
             "/criteria",
+            headers=headers,
             json={"nhom": "Phần I - Tác phong (20%)", "ten_tieu_chi": "Tiêu chí Test", "trong_so": 3},
         )
         assert r_c.status_code == 200
@@ -116,15 +133,16 @@ def test_crud_criteria_and_employees():
 
         r_u = client.put(
             f"/criteria/{cid}",
+            headers=headers,
             json={"nhom": "Phần I - Tác phong (20%)", "ten_tieu_chi": "Tiêu chí Test Sửa", "trong_so": 4, "is_active": True},
         )
         assert r_u.status_code == 200
 
-        r_d = client.delete(f"/criteria/{cid}")
+        r_d = client.delete(f"/criteria/{cid}", headers=headers)
         assert r_d.status_code == 200
 
         # Employees list & HR fields
-        r_e = client.get("/employees")
+        r_e = client.get("/employees", headers=headers)
         assert r_e.status_code == 200
         emps = r_e.json()
         assert len(emps) >= 180
@@ -133,8 +151,9 @@ def test_crud_criteria_and_employees():
 
 def test_demo_200_and_workflow_roundtrip():
     with TestClient(app) as client:
+        headers = _login_headers(client, "admin")
         # Demo 200 endpoint + PSI drift report
-        r_demo = client.post("/predict/demo")
+        r_demo = client.post("/predict/demo", headers=headers)
         assert r_demo.status_code == 200
         d = r_demo.json()
         assert d["total_employees"] == 200
@@ -144,6 +163,7 @@ def test_demo_200_and_workflow_roundtrip():
         # Submit form for a fresh period -> duplicate blocked (409) -> workflow transition
         r_sub = client.post(
             "/predict/single",
+            headers=headers,
             json={
                 "ma_nv": "HC00001",
                 "ho_ten": "Hoàng Minh Hằng",
@@ -162,6 +182,7 @@ def test_demo_200_and_workflow_roundtrip():
         # Duplicate submit in same (ma_nv, thang, nam) must be rejected with 409
         r_dup = client.post(
             "/predict/single",
+            headers=headers,
             json={
                 "ma_nv": "HC00001",
                 "ho_ten": "Hoàng Minh Hằng",
@@ -177,6 +198,7 @@ def test_demo_200_and_workflow_roundtrip():
 
         r_wf = client.patch(
             f"/forms/{rec_id}/workflow",
+            headers=headers,
             json={"trang_thai_moi": "Đã xác nhận", "ghi_chu": "Test duyệt OK", "vai_tro": "CBQL"},
         )
         assert r_wf.status_code == 200
@@ -192,8 +214,9 @@ def test_demo_200_and_workflow_roundtrip():
 def test_six_point_ai_workflow_qa():
     """QA End-to-End cho đủ 6 mục: Draft kèm nguồn, Precheck, Manager Assist + Mismatch, Enriched Counterfactual, Commitments."""
     with TestClient(app) as client:
+        headers = _login_headers(client, "admin")
         # 1. Draft kèm nguồn
-        r1 = client.get("/assistant/draft/HC00001")
+        r1 = client.get("/assistant/draft/HC00001", headers=headers)
         assert r1.status_code == 200
         d1 = r1.json()
         assert len(d1["tasks"]) >= 1 and d1["tasks"][0].get("source")
@@ -201,6 +224,7 @@ def test_six_point_ai_workflow_qa():
         # 2. Precheck: bắt lỗi phiếu yếu & duyệt phiếu chuẩn
         r2_bad = client.post(
             "/forms/precheck",
+            headers=headers,
             json={
                 "kpi": 70,
                 "preview_total": 95,
@@ -224,6 +248,7 @@ def test_six_point_ai_workflow_qa():
 
         r2_ok = client.post(
             "/forms/precheck",
+            headers=headers,
             json={
                 "kpi": 95,
                 "preview_total": 94,
@@ -246,9 +271,9 @@ def test_six_point_ai_workflow_qa():
         assert r2_ok.json()["readiness_score"] == 100
 
         # 3 & 4. Manager Assist + Mismatch detection
-        recs = client.get("/records?limit=20").json()
+        recs = client.get("/records?limit=20", headers=headers).json()
         assert len(recs) > 0
-        r3 = client.get(f"/forms/{recs[0]['id']}/assist")
+        r3 = client.get(f"/forms/{recs[0]['id']}/assist", headers=headers)
         assert r3.status_code == 200
         a3 = r3.json()
         assert 45.0 <= a3["suggested_cbql_score"] <= 98.0
@@ -257,6 +282,7 @@ def test_six_point_ai_workflow_qa():
         # 5. Enriched Counterfactual (deadline + manager_support)
         r5 = client.post(
             "/predict/counterfactual",
+            headers=headers,
             json={
                 "ma_nv": "BS00003",
                 "ho_ten": "Test",
@@ -286,6 +312,7 @@ def test_six_point_ai_workflow_qa():
         try:
             r6_c = client.post(
                 "/commitments",
+                headers=headers,
                 json={
                     "ma_nv": "BS00003",
                     "ho_ten": "Phan Ngọc Thảo",
@@ -301,9 +328,9 @@ def test_six_point_ai_workflow_qa():
             )
             assert r6_c.status_code == 200
             cid = r6_c.json()["id"]
-            r6_p = client.patch(f"/commitments/{cid}", json={"status": "Hoàn thành"})
+            r6_p = client.patch(f"/commitments/{cid}", headers=headers, json={"status": "Hoàn thành"})
             assert r6_p.status_code == 200 and r6_p.json()["status"] == "Hoàn thành"
-            r6_s = client.get("/commitments/summary")
+            r6_s = client.get("/commitments/summary", headers=headers)
             assert r6_s.status_code == 200 and len(r6_s.json()["departments"]) >= 1
         finally:
             _save_commitments(orig_commits)
@@ -311,7 +338,8 @@ def test_six_point_ai_workflow_qa():
 
 def test_company_scoped_retrain():
     with TestClient(app) as client:
-        r_ret = client.post("/model/retrain", json={"don_vi": "Công ty CPĐT Hacom Holdings"})
+        headers = _login_headers(client, "admin")
+        r_ret = client.post("/model/retrain", headers=headers, json={"don_vi": "Công ty CPĐT Hacom Holdings"})
         assert r_ret.status_code == 200
         data = r_ret.json()
         assert data["total_records"] >= 500
@@ -322,8 +350,10 @@ def test_company_scoped_retrain():
 def test_wave1_zero_tasks_rejected_on_save():
     """A01: Không cho phép lưu phiếu đánh giá với 0 đầu việc chuyên môn."""
     with TestClient(app) as client:
+        headers = _login_headers(client, "admin")
         r = client.post(
             "/predict/single",
+            headers=headers,
             json={
                 "ma_nv": "HC00001",
                 "ho_ten": "Hoàng Minh Hằng",
@@ -346,8 +376,10 @@ def test_wave1_workflow_state_machine_and_cycle_lock():
     try:
         _save_cycle_config({**orig_cycle, "is_open": True})
         with TestClient(app) as client:
+            headers = _login_headers(client, "admin")
             r_sub = client.post(
                 "/predict/single",
+                headers=headers,
                 json={
                     "ma_nv": "HC00001",
                     "ho_ten": "Hoàng Minh Hằng",
@@ -366,6 +398,7 @@ def test_wave1_workflow_state_machine_and_cycle_lock():
             # Bước nhảy không hợp lệ: Chờ kiểm tra -> Đã đưa vào tổng hợp phải trả 422
             r_bad = client.patch(
                 f"/forms/{rec_id}/workflow",
+                headers=headers,
                 json={"trang_thai_moi": "Đã đưa vào tổng hợp", "vai_tro": "CBQL"},
             )
             assert r_bad.status_code == 422
@@ -374,6 +407,7 @@ def test_wave1_workflow_state_machine_and_cycle_lock():
             _save_cycle_config({**orig_cycle, "is_open": False})
             r_closed = client.patch(
                 f"/forms/{rec_id}/workflow",
+                headers=headers,
                 json={"trang_thai_moi": "Đã xác nhận", "vai_tro": "CBQL"},
             )
             assert r_closed.status_code == 403
@@ -382,16 +416,19 @@ def test_wave1_workflow_state_machine_and_cycle_lock():
             _save_cycle_config({**orig_cycle, "is_open": True})
             r_ok1 = client.patch(
                 f"/forms/{rec_id}/workflow",
+                headers=headers,
                 json={"trang_thai_moi": "Đã xác nhận", "vai_tro": "CBQL"},
             )
             assert r_ok1.status_code == 200
             r_ok2 = client.patch(
                 f"/forms/{rec_id}/workflow",
+                headers=headers,
                 json={"trang_thai_moi": "Đã đưa vào tổng hợp", "vai_tro": "HR"},
             )
             assert r_ok2.status_code == 200
             r_final = client.patch(
                 f"/forms/{rec_id}/workflow",
+                headers=headers,
                 json={"trang_thai_moi": "Trả lại", "vai_tro": "CBQL"},
             )
             assert r_final.status_code == 409
@@ -411,8 +448,10 @@ def test_wave1_rescore_updates_shap_and_syncs_scores():
     rec_id = None
     try:
         with TestClient(app) as client:
+            headers = _login_headers(client, "quanly")
             r_sub = client.post(
                 "/predict/single",
+                headers=headers,
                 json={
                     "ma_nv": "EN00002",
                     "ho_ten": "Phan Thanh Dung",
@@ -434,6 +473,7 @@ def test_wave1_rescore_updates_shap_and_syncs_scores():
             # CBQL hạ điểm trực tiếp xuống 68.0 mà không gửi diem_phan_2
             r_wf = client.patch(
                 f"/forms/{rec_id}/workflow",
+                headers=headers,
                 json={
                     "trang_thai_moi": "Đã xác nhận",
                     "vai_tro": "CBQL",
@@ -444,7 +484,8 @@ def test_wave1_rescore_updates_shap_and_syncs_scores():
             assert r_wf.status_code == 200
             body = r_wf.json()
             assert body["diem_cbql"] == 68.0
-            assert abs(body["diem_truyen_thong"] - 68.0) <= 0.1
+            assert abs(body["diem_truyen_thong"] - 68.0) <= 0.01
+            assert abs(body["diem_cbql"] - (0.2 * body["diem_phan_1"] + 0.8 * body["diem_phan_2"])) <= 0.01
             assert body["shap_summary_vi"]
             assert state.model_version > v_before
 
@@ -461,10 +502,10 @@ def test_wave1_rescore_updates_shap_and_syncs_scores():
 
 
 def test_wave1_rbac_enforcement_and_employee_isolation():
-    """A11: Kiểm tra chặn RBAC 403 cho Nhân viên và cô lập chỉ đọc đúng dữ liệu cá nhân."""
+    """A11 (JWT): Kiểm tra chặn RBAC 403 cho Nhân viên / Quản lý và cô lập đúng dữ liệu cá nhân."""
     with TestClient(app) as client:
-        emp_headers = {"X-User-Role": "employee", "X-User-MaNv": "HC00001"}
-        mgr_headers = {"X-User-Role": "manager", "X-User-MaNv": "MGR01"}
+        emp_headers = _login_headers(client, "cbcnv")
+        mgr_headers = _login_headers(client, "quanly")
 
         # Nhân viên không được gọi API quản trị / HR / Manager
         assert client.get("/audit-logs", headers=emp_headers).status_code == 403
@@ -477,8 +518,8 @@ def test_wave1_rbac_enforcement_and_employee_isolation():
         assert client.get("/audit-logs", headers=mgr_headers).status_code == 403
         assert client.delete("/records/999999", headers=mgr_headers).status_code == 403
 
-        # Nhân viên gọi GET /records (kể cả cố truyền ma_nv khác) chỉ nhận được đúng hồ sơ của mình
-        r_rec = client.get("/records?ma_nv=EN00002&limit=50", headers=emp_headers)
+        # Nhân viên gọi GET /records chỉ nhận được đúng hồ sơ của mình
+        r_rec = client.get("/records?limit=50", headers=emp_headers)
         assert r_rec.status_code == 200
         rows = r_rec.json()
         assert len(rows) > 0
@@ -493,13 +534,15 @@ def test_wave1_rbac_enforcement_and_employee_isolation():
 def test_wave1_commitments_orphan_check_and_multi_company_summary():
     """A06 + A07: Chặn tạo cam kết cho mã NV không tồn tại & tách phòng ban theo (don_vi, phong_ban)."""
     with TestClient(app) as client:
+        headers = _login_headers(client, "admin")
         r_orphan = client.post(
             "/commitments",
+            headers=headers,
             json={"ma_nv": "KHONG_TON_TAI_999", "ho_ten": "Ghost"},
         )
         assert r_orphan.status_code == 404
 
-        r_sum = client.get("/commitments/summary?don_vi=Công ty CPĐT Hacom Holdings")
+        r_sum = client.get("/commitments/summary?don_vi=Công ty CPĐT Hacom Holdings", headers=headers)
         assert r_sum.status_code == 200
         depts = r_sum.json()["departments"]
         assert len(depts) > 0
@@ -511,7 +554,8 @@ def test_wave1_whatif_cache_isolation():
     from src.api.main import state
 
     with TestClient(app) as client:
-        client.post("/predict/single", json={"ma_nv": "SIM001", "ho_ten": "WhatIf", "save_to_db": False})
+        headers = _login_headers(client, "admin")
+        client.post("/predict/single", headers=headers, json={"ma_nv": "SIM001", "ho_ten": "WhatIf", "save_to_db": False})
         assert len(state.cache_sim) >= 1
         assert all(":sim:" in k for k in state.cache_sim.keys())
 
@@ -519,18 +563,19 @@ def test_wave1_whatif_cache_isolation():
 def test_wave2_batch_csv_utf8_bom_and_422_validation():
     """A09: Batch CSV xử lý tốt UTF-8 BOM từ Excel và trả HTTP 422 rõ ràng khi thiếu cột / NaN / sai kiểu."""
     with TestClient(app) as client:
+        headers = _login_headers(client, "admin")
         # 1. File CSV có UTF-8 BOM + cột hợp lệ → 200 OK
         csv_bom = (
             "\ufeffma_nv,ho_ten,diem_phan_1,diem_phan_2,ty_le_hoan_thanh_kpi,ty_le_tre_han,diem_cbql\n"
             "BOM01,Nguyễn Văn BOM,88,90,92,5,89.6\n"
         ).encode("utf-8")
-        r_ok = client.post("/predict/batch", files={"file": ("bom.csv", csv_bom, "text/csv")})
+        r_ok = client.post("/predict/batch", files={"file": ("bom.csv", csv_bom, "text/csv")}, headers=headers)
         assert r_ok.status_code == 200
         assert r_ok.json()["total_employees"] == 1
 
         # 2. Thiếu cột bắt buộc → 422
         csv_missing = b"ma_nv,diem_phan_1\nNV1,80\n"
-        r_miss = client.post("/predict/batch", files={"file": ("miss.csv", csv_missing, "text/csv")})
+        r_miss = client.post("/predict/batch", files={"file": ("miss.csv", csv_missing, "text/csv")}, headers=headers)
         assert r_miss.status_code == 422
 
         # 3. Giá trị NaN / chuỗi sai kiểu số trong cột bắt buộc → 422 (không crash 500)
@@ -538,25 +583,27 @@ def test_wave2_batch_csv_utf8_bom_and_422_validation():
             "ma_nv,diem_phan_1,diem_phan_2,ty_le_hoan_thanh_kpi,ty_le_tre_han,diem_cbql\n"
             "NV1,abc,90,92,5,89.6\n"
         ).encode("utf-8")
-        r_nan = client.post("/predict/batch", files={"file": ("nan.csv", csv_nan, "text/csv")})
+        r_nan = client.post("/predict/batch", files={"file": ("nan.csv", csv_nan, "text/csv")}, headers=headers)
         assert r_nan.status_code == 422
 
         # 4. File CSV rỗng → 422
-        r_empty = client.post("/predict/batch", files={"file": ("empty.csv", b"", "text/csv")})
+        r_empty = client.post("/predict/batch", files={"file": ("empty.csv", b"", "text/csv")}, headers=headers)
         assert r_empty.status_code == 422
 
 
 def test_wave2_arena_csv_422_edge_cases():
     """A09: Arena CSV báo 422 rõ ràng với file ít dòng hoặc lớp chỉ có 1 mẫu."""
     with TestClient(app) as client:
+        headers = _login_headers(client, "admin")
         csv_small = b"f1,f2,target\n1,2,A\n3,4,B\n"
-        r_small = client.post("/model/arena-csv", files={"file": ("small.csv", csv_small, "text/csv")})
+        r_small = client.post("/model/arena-csv", files={"file": ("small.csv", csv_small, "text/csv")}, headers=headers)
         assert r_small.status_code == 422
 
         rows = ["f1,f2,target"] + [f"{i},{i*2},A" for i in range(44)] + ["99,198,RARE_ONE"]
         r_rare = client.post(
             "/model/arena-csv",
             files={"file": ("rare.csv", ("\n".join(rows)).encode("utf-8"), "text/csv")},
+            headers=headers,
         )
         assert r_rare.status_code == 422
 
@@ -591,3 +638,179 @@ def test_wave2_llm_copilot_header_key_and_fast_fallback(monkeypatch):
     assert res["mode"] == "offline_fallback"
     assert "SECRET_TEST_KEY" not in captured["url"]
     assert captured["headers"].get("x-goog-api-key") == "SECRET_TEST_KEY"
+
+
+# ---------------------------------------------------------------------------
+# WAVE 6: Security Hardening (HS256 JWT Anti-Spoofing) & BM.01 Math Bounds
+# ---------------------------------------------------------------------------
+def test_wave6_jwt_missing_token_returns_401():
+    """Wave 6.1: Mọi API bảo vệ gọi khi thiếu Authorization Bearer token đều trả 401 (cấm fallback header thô)."""
+    with TestClient(app) as client:
+        spoof_only = {"X-User-Role": "hr", "X-User-MaNv": "HC00001"}
+        assert client.get("/records").status_code == 401
+        assert client.get("/records", headers=spoof_only).status_code == 401
+        assert client.get("/employees", headers=spoof_only).status_code == 401
+        assert client.get("/audit-logs", headers=spoof_only).status_code == 401
+        assert client.patch("/forms/1/workflow", json={"trang_thai_moi": "Đã xác nhận"}, headers=spoof_only).status_code == 401
+        assert client.post("/model/retrain", json={"don_vi": "Tất cả"}, headers=spoof_only).status_code == 401
+
+
+def test_wave6_jwt_tampered_and_expired_token_returns_401():
+    """Wave 6.1: Token bị sửa payload (leo thang role), sai chữ ký hoặc hết hạn đều trả 401."""
+    with TestClient(app) as client:
+        r_login = client.post("/api/login", json={"username": "cbcnv", "password": "123456"})
+        assert r_login.status_code == 200
+        orig_token = r_login.json()["access_token"]
+        h_b64, p_b64, s_b64 = orig_token.split(".")
+
+        # Sửa payload role từ employee -> hr nhưng giữ chữ ký cũ
+        pad = "=" * (-len(p_b64) % 4)
+        payload = json.loads(base64.urlsafe_b64decode(p_b64 + pad).decode("utf-8"))
+        payload["role"] = "hr"
+        tampered_p = base64.urlsafe_b64encode(json.dumps(payload, separators=(",", ":")).encode("utf-8")).rstrip(b"=").decode("ascii")
+        tampered_token = f"{h_b64}.{tampered_p}.{s_b64}"
+
+        assert client.get("/audit-logs", headers={"Authorization": f"Bearer {tampered_token}"}).status_code == 401
+        assert client.get("/records", headers={"Authorization": f"Bearer {h_b64}.{p_b64}.invalid_sig"}).status_code == 401
+
+        # Token đã hết hạn -> 401
+        expired_user = AuthenticatedUser("cbcnv", "employee", "HC00001", "Hoàng Minh Hằng", "Hoàng Minh Hằng", "NV", "Nhân viên")
+        expired_token = create_access_token(expired_user, expires_in=-10)
+        assert client.get("/records", headers={"Authorization": f"Bearer {expired_token}"}).status_code == 401
+
+
+def test_wave6_jwt_anti_header_spoofing_returns_403():
+    """Wave 6.1: Dùng JWT của nhân viên cbcnv nhưng cố gắn header giả X-User-Role: admin/hr → bắt buộc trả 403."""
+    with TestClient(app) as client:
+        emp_auth = _login_headers(client, "cbcnv")
+        spoofed = {**emp_auth, "X-User-Role": "admin", "X-User-MaNv": "EN00002"}
+        spoofed_hr = {**emp_auth, "X-User-Role": "hr"}
+
+        assert client.patch("/forms/1/workflow", json={"trang_thai_moi": "Đã xác nhận"}, headers=spoofed).status_code == 403
+        assert client.get("/audit-logs", headers=spoofed_hr).status_code == 403
+        assert client.post("/model/retrain", json={"don_vi": "Tất cả"}, headers=spoofed_hr).status_code == 403
+        assert client.get("/commitments/summary", headers=spoofed_hr).status_code == 403
+
+
+def test_wave6_jwt_employee_cross_account_blocked_403():
+    """Wave 6.1: Dùng JWT của cbcnv (HC00001) cố đọc hoặc nộp phiếu/cam kết của mã nhân viên khác → bắt buộc 403."""
+    with TestClient(app) as client:
+        emp_auth = _login_headers(client, "cbcnv")
+
+        assert client.get("/records?ma_nv=EN00002", headers=emp_auth).status_code == 403
+        assert client.get("/assistant/draft/EN00002", headers=emp_auth).status_code == 403
+        assert client.post("/assistant/ask", json={"ma_nv": "EN00002", "question": "Xem giúp"}, headers=emp_auth).status_code == 403
+        assert client.post(
+            "/predict/single",
+            headers=emp_auth,
+            json={"ma_nv": "EN00002", "ho_ten": "Other", "thang": 12, "nam": 2026, "save_to_db": True},
+        ).status_code == 403
+        assert client.post(
+            "/commitments",
+            headers=emp_auth,
+            json={"ma_nv": "EN00002", "ho_ten": "Other"},
+        ).status_code == 403
+
+
+def test_wave6_bm01_math_upper_boundary_p1_zero_cbql_max():
+    """Wave 6.2 (Biên trên): Phần I = 0% nhưng Quản lý sửa CBQL = 100% → khóa Phần II = 100%, CBQL = Tổng = 80.0%."""
+    from src.db.database import EvaluationRecord, SessionLocal
+
+    rec_id = None
+    try:
+        with TestClient(app) as client:
+            headers = _login_headers(client, "quanly")
+            r_sub = client.post(
+                "/predict/single",
+                headers=headers,
+                json={
+                    "ma_nv": "EN00002",
+                    "ho_ten": "Phan Thanh Dung",
+                    "thang": 6,
+                    "nam": 2028,
+                    "diem_phan_1": 80.0,
+                    "diem_phan_2": 80.0,
+                    "diem_cbql": 80.0,
+                    "trang_thai_duyet": "Chờ kiểm tra",
+                    "save_to_db": True,
+                },
+            )
+            assert r_sub.status_code == 200
+            rec_id = r_sub.json()["saved_id"]
+
+            r_wf = client.patch(
+                f"/forms/{rec_id}/workflow",
+                headers=headers,
+                json={
+                    "trang_thai_moi": "Đã xác nhận",
+                    "vai_tro": "CBQL",
+                    "diem_phan_1": 0.0,
+                    "diem_cbql": 100.0,
+                    "ghi_chu": "Test biên trên P1=0, CBQL=100",
+                },
+            )
+            assert r_wf.status_code == 200
+            body = r_wf.json()
+            assert body["diem_phan_1"] == 0.0
+            assert body["diem_phan_2"] == 100.0
+            assert body["diem_cbql"] == 80.0
+            assert body["diem_truyen_thong"] == 80.0
+            assert abs(body["diem_cbql"] - (0.2 * body["diem_phan_1"] + 0.8 * body["diem_phan_2"])) <= 0.01
+            assert body["score_sync_note"] is not None
+    finally:
+        if rec_id is not None:
+            with SessionLocal() as db:
+                db.query(EvaluationRecord).filter(EvaluationRecord.id == rec_id).delete()
+                db.commit()
+
+
+def test_wave6_bm01_math_lower_boundary_p1_max_cbql_min():
+    """Wave 6.2 (Biên dưới): Phần I = 100% nhưng Quản lý sửa CBQL = 0% → khóa Phần II = 0%, CBQL = Tổng = 20.0%."""
+    from src.db.database import EvaluationRecord, SessionLocal
+
+    rec_id = None
+    try:
+        with TestClient(app) as client:
+            headers = _login_headers(client, "quanly")
+            r_sub = client.post(
+                "/predict/single",
+                headers=headers,
+                json={
+                    "ma_nv": "EN00002",
+                    "ho_ten": "Phan Thanh Dung",
+                    "thang": 7,
+                    "nam": 2028,
+                    "diem_phan_1": 80.0,
+                    "diem_phan_2": 80.0,
+                    "diem_cbql": 80.0,
+                    "trang_thai_duyet": "Chờ kiểm tra",
+                    "save_to_db": True,
+                },
+            )
+            assert r_sub.status_code == 200
+            rec_id = r_sub.json()["saved_id"]
+
+            r_wf = client.patch(
+                f"/forms/{rec_id}/workflow",
+                headers=headers,
+                json={
+                    "trang_thai_moi": "Đã xác nhận",
+                    "vai_tro": "CBQL",
+                    "diem_phan_1": 100.0,
+                    "diem_cbql": 0.0,
+                    "ghi_chu": "Test biên dưới P1=100, CBQL=0",
+                },
+            )
+            assert r_wf.status_code == 200
+            body = r_wf.json()
+            assert body["diem_phan_1"] == 100.0
+            assert body["diem_phan_2"] == 0.0
+            assert body["diem_cbql"] == 20.0
+            assert body["diem_truyen_thong"] == 20.0
+            assert abs(body["diem_cbql"] - (0.2 * body["diem_phan_1"] + 0.8 * body["diem_phan_2"])) <= 0.01
+            assert body["score_sync_note"] is not None
+    finally:
+        if rec_id is not None:
+            with SessionLocal() as db:
+                db.query(EvaluationRecord).filter(EvaluationRecord.id == rec_id).delete()
+                db.commit()

@@ -1,0 +1,116 @@
+{
+  "generated_at": "28/12/2026 22:04:36",
+  "dataset_rows": 2160,
+  "train_rows": 1728,
+  "test_rows": 432,
+  "split_seed": 42,
+  "ablation_configs": [
+    {
+      "config_id": "A",
+      "label": "Cấu hình A — Full (22 đặc trưng)",
+      "description": "Toàn bộ 22 đặc trưng đầy đủ gồm KPI, tiến độ, chuyên cần, 360°, Phần I/II và điểm đánh giá 3 cấp.",
+      "num_features": 22,
+      "dropped_features": [],
+      "accuracy": 0.9444,
+      "macro_f1": 0.9362,
+      "macro_precision": 0.9339,
+      "macro_recall": 0.9388,
+      "roc_auc_ovr": 0.9913,
+      "log_loss": 0.1844,
+      "train_seconds": 16.97
+    },
+    {
+      "config_id": "B",
+      "label": "Cấu hình B — Bỏ điểm chủ quan CBQL & Tự chấm (16 đặc trưng)",
+      "description": "Loại bỏ hoàn toàn diem_cbql, diem_tu_danh_gia, diem_nguoi_kiem_tra và 3 biến dẫn xuất độ lệch/biến động từ CBQL.",
+      "num_features": 16,
+      "dropped_features": [
+        "diem_tu_danh_gia",
+        "diem_nguoi_kiem_tra",
+        "diem_cbql",
+        "bien_dong_diem_1t",
+        "do_lech_tu_cham_cbql",
+        "do_lech_quan_ly_360"
+      ],
+      "accuracy": 0.8958,
+      "macro_f1": 0.8677,
+      "macro_precision": 0.8697,
+      "macro_recall": 0.8664,
+      "roc_auc_ovr": 0.9827,
+      "log_loss": 0.2517,
+      "train_seconds": 6.22
+    },
+    {
+      "config_id": "C",
+      "label": "Cấu hình C — Chỉ hành vi vận hành thuần túy (14 đặc trưng)",
+      "description": "Loại bỏ cả diem_phan_1 và diem_phan_2; chỉ dùng dữ liệu khách quan trước khi chấm (KPI, trễ hạn, đi muộn, nghỉ KP, kỷ luật, 360°, đào tạo, lịch sử).",
+      "num_features": 14,
+      "dropped_features": [
+        "diem_phan_1",
+        "diem_phan_2",
+        "diem_tu_danh_gia",
+        "diem_nguoi_kiem_tra",
+        "diem_cbql",
+        "bien_dong_diem_1t",
+        "do_lech_tu_cham_cbql",
+        "do_lech_quan_ly_360"
+      ],
+      "accuracy": 0.8634,
+      "macro_f1": 0.8321,
+      "macro_precision": 0.8344,
+      "macro_recall": 0.831,
+      "roc_auc_ovr": 0.9769,
+      "log_loss": 0.3031,
+      "train_seconds": 6.92
+    }
+  ],
+  "cpu_benchmark": {
+    "cpu_info": "Intel64 Family 6 Model 165 Stepping 2, GenuineIntel (Windows 11)",
+    "cpu_cores": 12,
+    "total_records": 2160,
+    "total_seconds": 0.791,
+    "ms_per_record": 0.366,
+    "records_per_second": 2729.3
+  },
+  "ibm_hr_summary": {
+    "dataset": "IBM HR Analytics (n=1470)",
+    "rank": 1,
+    "total_models": 5,
+    "accuracy": 0.8605,
+    "macro_f1": 0.7234,
+    "roc_auc": 0.8139,
+    "leaderboard": [
+      {
+        "model": "HR-Insight Adaptive Hybrid",
+        "accuracy": 0.8605,
+        "macro_f1": 0.7234,
+        "roc_auc": 0.8139
+      },
+      {
+        "model": "XGBoost",
+        "accuracy": 0.8878,
+        "macro_f1": 0.7221,
+        "roc_auc": 0.7829
+      },
+      {
+        "model": "LightGBM",
+        "accuracy": 0.8639,
+        "macro_f1": 0.6587,
+        "roc_auc": 0.7953
+      },
+      {
+        "model": "CatBoost",
+        "accuracy": 0.8639,
+        "macro_f1": 0.6587,
+        "roc_auc": 0.7946
+      },
+      {
+        "model": "Random Forest",
+        "accuracy": 0.8503,
+        "macro_f1": 0.6342,
+        "roc_auc": 0.8023
+      }
+    ]
+  },
+  "leakage_conclusion_vi": "Ngay cả khi loại bỏ hoàn toàn các cột điểm chủ quan CBQL & Tự chấm (Cấu hình B: Macro-F1 = 86.77%, ROC-AUC = 98.27%) và thậm chí loại bỏ cả điểm Phần I & Phần II (Cấu hình C: Macro-F1 = 83.21%, ROC-AUC = 97.69%), mô hình HR-Insight Adaptive Hybrid vẫn duy trì năng lực phân loại cao dựa trên tín hiệu hành vi & tiến độ thực tế. Điều này chứng minh mô hình học quy luật hiệu suất thực sự chứ không học vẹt công thức cộng điểm (không Data Leakage)."
+}

@@ -19,6 +19,8 @@ import {
   ArrowUpRight,
   Award,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Cpu,
   Globe2,
   MessageSquare,
@@ -32,7 +34,7 @@ import {
   Users,
 } from "lucide-react";
 import { api } from "@/lib/api";
-import { comparePeriodAsc, periodKey } from "@/lib/types";
+import { AblationBenchmarkReport, comparePeriodAsc, periodKey } from "@/lib/types";
 
 export default function OverviewAndCopilotView({
   geminiKey,
@@ -53,6 +55,8 @@ export default function OverviewAndCopilotView({
   const [asking, setAsking] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [refreshMsg, setRefreshMsg] = useState<string | null>(null);
+  const [ablationReport, setAblationReport] = useState<AblationBenchmarkReport | null>(null);
+  const [showAblation, setShowAblation] = useState(false);
 
   useEffect(() => {
     Promise.all([
@@ -65,7 +69,10 @@ export default function OverviewAndCopilotView({
       setAllRecords(recs);
       if (emps.length) setSelectedMaNv(emps[0].ma_nv);
     });
-  }, []);
+    if (mode === "hr") {
+      api.getAblationBenchmark().then(setAblationReport).catch(() => setAblationReport(null));
+    }
+  }, [mode]);
 
   const handleRefreshBenchmark = async () => {
     setRefreshing(true);
@@ -1158,6 +1165,95 @@ export default function OverviewAndCopilotView({
           </div>
         </div>
       </div>
+
+      {/* Thẻ thu gọn: Kiểm chứng Ablation Study (Chống Data Leakage) & Benchmark CPU — chỉ dành cho HR Admin */}
+      {mode === "hr" && ablationReport && (
+        <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 text-blue-600" />
+                <h3 className="font-display text-sm font-bold text-slate-900">
+                  Kiểm chứng Ablation Study (Chống Data Leakage) & Benchmark CPU
+                </h3>
+                <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-sky-50 text-sky-700 border border-sky-200">
+                  Độc lập · Seed {ablationReport.split_seed}
+                </span>
+              </div>
+              <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
+                Đối chứng 3 cấu hình đặc trưng trên {ablationReport.dataset_rows.toLocaleString("vi-VN")} bản ghi · Batch + TreeSHAP thực tế:{" "}
+                <strong className="text-slate-800">{ablationReport.cpu_benchmark.total_seconds}s</strong> (
+                {ablationReport.cpu_benchmark.ms_per_record} ms/hồ sơ)
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowAblation((v) => !v)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition cursor-pointer shrink-0"
+            >
+              {showAblation ? (
+                <>
+                  <ChevronUp className="w-3.5 h-3.5" /> Thu gọn kiểm chứng
+                </>
+              ) : (
+                <>
+                  <ChevronDown className="w-3.5 h-3.5" /> Xem số liệu Ablation & CPU
+                </>
+              )}
+            </button>
+          </div>
+
+          {showAblation && (
+            <div className="space-y-4 pt-2 border-t border-slate-100">
+              <div className="overflow-x-auto border border-slate-200 rounded-xl">
+                <table className="w-full text-xs text-left tabular-nums">
+                  <thead className="bg-slate-50 text-slate-600 uppercase tracking-wider border-b border-slate-200">
+                    <tr>
+                      <th className="px-4 py-2.5">Cấu hình đặc trưng</th>
+                      <th className="px-3 py-2.5 text-right">Số cột</th>
+                      <th className="px-3 py-2.5 text-right">Accuracy</th>
+                      <th className="px-3 py-2.5 text-right">Macro-F1</th>
+                      <th className="px-3 py-2.5 text-right">ROC-AUC</th>
+                      <th className="px-3 py-2.5 text-right">Log-Loss</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {ablationReport.ablation_configs.map((c) => (
+                      <tr key={c.config_id} className="hover:bg-slate-50/80">
+                        <td className="px-4 py-3">
+                          <div className="font-semibold text-slate-900">{c.label}</div>
+                          <div className="text-[11px] text-slate-500 mt-0.5">{c.description}</div>
+                        </td>
+                        <td className="px-3 py-3 text-right font-semibold text-slate-700">{c.num_features}</td>
+                        <td className="px-3 py-3 text-right font-bold text-slate-900">{(c.accuracy * 100).toFixed(2)}%</td>
+                        <td className="px-3 py-3 text-right font-bold text-blue-700">{(c.macro_f1 * 100).toFixed(2)}%</td>
+                        <td className="px-3 py-3 text-right font-semibold text-emerald-700">{(c.roc_auc_ovr * 100).toFixed(2)}%</td>
+                        <td className="px-3 py-3 text-right text-slate-600">{c.log_loss.toFixed(4)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs tabular-nums">
+                <div className="rounded-lg bg-slate-50 border border-slate-200 p-3.5 space-y-1">
+                  <div className="font-semibold text-slate-800">Hiệu năng CPU thực tế (Batch + TreeSHAP)</div>
+                  <div className="text-slate-600">{ablationReport.cpu_benchmark.cpu_info} ({ablationReport.cpu_benchmark.cpu_cores} luồng)</div>
+                  <div className="text-slate-900 font-semibold">
+                    {ablationReport.cpu_benchmark.total_records.toLocaleString("vi-VN")} hồ sơ trong{" "}
+                    {ablationReport.cpu_benchmark.total_seconds}s ({ablationReport.cpu_benchmark.ms_per_record} ms/hồ sơ ·{" "}
+                    {ablationReport.cpu_benchmark.records_per_second} hồ sơ/giây)
+                  </div>
+                </div>
+                <div className="rounded-lg bg-slate-50 border border-slate-200 p-3.5 space-y-1">
+                  <div className="font-semibold text-slate-800">Kết luận chống Data Leakage</div>
+                  <div className="text-slate-600 leading-relaxed">{ablationReport.leakage_conclusion_vi}</div>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

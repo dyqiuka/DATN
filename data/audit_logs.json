@@ -1,5 +1,381 @@
 [
   {
+    "id": 131,
+    "timestamp": "2026-12-28 22:06:29",
+    "actor": "Nguyễn Thị Lan",
+    "category": "Xác thực",
+    "action": "Đăng nhập JWT",
+    "detail": "Tài khoản 'admin' (vai trò: hr) đăng nhập thành công."
+  },
+  {
+    "id": 130,
+    "timestamp": "2026-12-28 22:06:29",
+    "actor": "Đoàn Xuân Thủy",
+    "category": "Xác thực",
+    "action": "Đăng nhập JWT",
+    "detail": "Tài khoản 'quanly' (vai trò: manager) đăng nhập thành công."
+  },
+  {
+    "id": 129,
+    "timestamp": "2026-12-28 22:06:29",
+    "actor": "Hoàng Minh Hằng (HC00001)",
+    "category": "Xác thực",
+    "action": "Đăng nhập JWT",
+    "detail": "Tài khoản 'cbcnv' (vai trò: employee) đăng nhập thành công."
+  },
+  {
+    "id": 128,
+    "timestamp": "2026-12-28 22:05:36",
+    "actor": "Đoàn Xuân Thủy",
+    "category": "Duyệt phiếu",
+    "action": "Chuyển trạng thái → Đã xác nhận",
+    "detail": "Phiếu #2170 – Phan Thanh Dung (EN00002) · CBQL chấm lại: 20.0% (P1: 100.0%, P2: 0.0%, AI: C) · Ghi chú: Test biên dưới P1=100, CBQL=0"
+  },
+  {
+    "id": 127,
+    "timestamp": "2026-12-28 22:05:35",
+    "actor": "Phan Thanh Dung",
+    "category": "Phiếu đánh giá",
+    "action": "Lưu phiếu đánh giá mới",
+    "detail": "Phiếu #2170 – Phan Thanh Dung (EN00002, 07/2028) · AI: Loại B"
+  },
+  {
+    "id": 126,
+    "timestamp": "2026-12-28 22:05:35",
+    "actor": "Đoàn Xuân Thủy",
+    "category": "Xác thực",
+    "action": "Đăng nhập JWT",
+    "detail": "Tài khoản 'quanly' (vai trò: manager) đăng nhập thành công."
+  },
+  {
+    "id": 125,
+    "timestamp": "2026-12-28 22:05:34",
+    "actor": "Đoàn Xuân Thủy",
+    "category": "Duyệt phiếu",
+    "action": "Chuyển trạng thái → Đã xác nhận",
+    "detail": "Phiếu #2170 – Phan Thanh Dung (EN00002) · CBQL chấm lại: 80.0% (P1: 0.0%, P2: 100.0%, AI: C) · Ghi chú: Test biên trên P1=0, CBQL=100"
+  },
+  {
+    "id": 124,
+    "timestamp": "2026-12-28 22:05:34",
+    "actor": "Phan Thanh Dung",
+    "category": "Phiếu đánh giá",
+    "action": "Lưu phiếu đánh giá mới",
+    "detail": "Phiếu #2170 – Phan Thanh Dung (EN00002, 06/2028) · AI: Loại B"
+  },
+  {
+    "id": 123,
+    "timestamp": "2026-12-28 22:05:33",
+    "actor": "Đoàn Xuân Thủy",
+    "category": "Xác thực",
+    "action": "Đăng nhập JWT",
+    "detail": "Tài khoản 'quanly' (vai trò: manager) đăng nhập thành công."
+  },
+  {
+    "id": 122,
+    "timestamp": "2026-12-28 22:05:32",
+    "actor": "Hoàng Minh Hằng (HC00001)",
+    "category": "Xác thực",
+    "action": "Đăng nhập JWT",
+    "detail": "Tài khoản 'cbcnv' (vai trò: employee) đăng nhập thành công."
+  },
+  {
+    "id": 121,
+    "timestamp": "2026-12-28 22:05:31",
+    "actor": "Hoàng Minh Hằng (HC00001)",
+    "category": "Xác thực",
+    "action": "Đăng nhập JWT",
+    "detail": "Tài khoản 'cbcnv' (vai trò: employee) đăng nhập thành công."
+  },
+  {
+    "id": 120,
+    "timestamp": "2026-12-28 22:05:29",
+    "actor": "Hoàng Minh Hằng (HC00001)",
+    "category": "Xác thực",
+    "action": "Đăng nhập JWT",
+    "detail": "Tài khoản 'cbcnv' (vai trò: employee) đăng nhập thành công."
+  },
+  {
+    "id": 119,
+    "timestamp": "2026-12-28 22:05:26",
+    "actor": "Nguyễn Thị Lan",
+    "category": "Xác thực",
+    "action": "Đăng nhập JWT",
+    "detail": "Tài khoản 'admin' (vai trò: hr) đăng nhập thành công."
+  },
+  {
+    "id": 118,
+    "timestamp": "2026-12-28 22:05:25",
+    "actor": "Nguyễn Thị Lan",
+    "category": "Xác thực",
+    "action": "Đăng nhập JWT",
+    "detail": "Tài khoản 'admin' (vai trò: hr) đăng nhập thành công."
+  },
+  {
+    "id": 117,
+    "timestamp": "2026-12-28 22:05:23",
+    "actor": "Nguyễn Thị Lan",
+    "category": "Xác thực",
+    "action": "Đăng nhập JWT",
+    "detail": "Tài khoản 'admin' (vai trò: hr) đăng nhập thành công."
+  },
+  {
+    "id": 116,
+    "timestamp": "2026-12-28 22:05:22",
+    "actor": "Nguyễn Thị Lan",
+    "category": "Xác thực",
+    "action": "Đăng nhập JWT",
+    "detail": "Tài khoản 'admin' (vai trò: hr) đăng nhập thành công."
+  },
+  {
+    "id": 115,
+    "timestamp": "2026-12-28 22:05:20",
+    "actor": "Đoàn Xuân Thủy",
+    "category": "Xác thực",
+    "action": "Đăng nhập JWT",
+    "detail": "Tài khoản 'quanly' (vai trò: manager) đăng nhập thành công."
+  },
+  {
+    "id": 114,
+    "timestamp": "2026-12-28 22:05:20",
+    "actor": "Hoàng Minh Hằng (HC00001)",
+    "category": "Xác thực",
+    "action": "Đăng nhập JWT",
+    "detail": "Tài khoản 'cbcnv' (vai trò: employee) đăng nhập thành công."
+  },
+  {
+    "id": 113,
+    "timestamp": "2026-12-28 22:05:19",
+    "actor": "Đoàn Xuân Thủy",
+    "category": "Duyệt phiếu",
+    "action": "Chuyển trạng thái → Đã xác nhận",
+    "detail": "Phiếu #2170 – Phan Thanh Dung (EN00002) · CBQL chấm lại: 68.0% (P1: 90.0%, P2: 62.5%, AI: C) · Ghi chú: Điều chỉnh sát thực tế"
+  },
+  {
+    "id": 112,
+    "timestamp": "2026-12-28 22:05:18",
+    "actor": "Phan Thanh Dung",
+    "category": "Phiếu đánh giá",
+    "action": "Lưu phiếu đánh giá mới",
+    "detail": "Phiếu #2170 – Phan Thanh Dung (EN00002, 05/2028) · AI: Loại A"
+  },
+  {
+    "id": 111,
+    "timestamp": "2026-12-28 22:05:18",
+    "actor": "Đoàn Xuân Thủy",
+    "category": "Xác thực",
+    "action": "Đăng nhập JWT",
+    "detail": "Tài khoản 'quanly' (vai trò: manager) đăng nhập thành công."
+  },
+  {
+    "id": 110,
+    "timestamp": "2026-12-28 22:05:17",
+    "actor": "Nguyễn Thị Lan",
+    "category": "Duyệt phiếu",
+    "action": "Chuyển trạng thái → Đã đưa vào tổng hợp",
+    "detail": "Phiếu #2170 – Hoàng Minh Hằng (HC00001) · Ghi chú: Không có"
+  },
+  {
+    "id": 109,
+    "timestamp": "2026-12-28 22:05:17",
+    "actor": "Nguyễn Thị Lan",
+    "category": "Duyệt phiếu",
+    "action": "Chuyển trạng thái → Đã xác nhận",
+    "detail": "Phiếu #2170 – Hoàng Minh Hằng (HC00001) · Ghi chú: Không có"
+  },
+  {
+    "id": 108,
+    "timestamp": "2026-12-28 22:05:17",
+    "actor": "Hoàng Minh Hằng",
+    "category": "Phiếu đánh giá",
+    "action": "Lưu phiếu đánh giá mới",
+    "detail": "Phiếu #2170 – Hoàng Minh Hằng (HC00001, 04/2028) · AI: Loại A"
+  },
+  {
+    "id": 107,
+    "timestamp": "2026-12-28 22:05:16",
+    "actor": "Nguyễn Thị Lan",
+    "category": "Xác thực",
+    "action": "Đăng nhập JWT",
+    "detail": "Tài khoản 'admin' (vai trò: hr) đăng nhập thành công."
+  },
+  {
+    "id": 106,
+    "timestamp": "2026-12-28 22:05:15",
+    "actor": "Nguyễn Thị Lan",
+    "category": "Xác thực",
+    "action": "Đăng nhập JWT",
+    "detail": "Tài khoản 'admin' (vai trò: hr) đăng nhập thành công."
+  },
+  {
+    "id": 105,
+    "timestamp": "2026-12-28 22:05:08",
+    "actor": "Nguyễn Thị Lan",
+    "category": "Xác thực",
+    "action": "Đăng nhập JWT",
+    "detail": "Tài khoản 'admin' (vai trò: hr) đăng nhập thành công."
+  },
+  {
+    "id": 104,
+    "timestamp": "2026-12-28 22:05:07",
+    "actor": "Phan Ngọc Thảo",
+    "category": "Cam kết cải thiện",
+    "action": "Chốt cam kết Loại D → B",
+    "detail": "BS00003 (Phòng Vật tư Thiết bị) · Ưu tiên đúng hạn · Hạn: Trong 30 ngày"
+  },
+  {
+    "id": 103,
+    "timestamp": "2026-12-28 22:05:06",
+    "actor": "Nguyễn Thị Lan",
+    "category": "Xác thực",
+    "action": "Đăng nhập JWT",
+    "detail": "Tài khoản 'admin' (vai trò: hr) đăng nhập thành công."
+  },
+  {
+    "id": 102,
+    "timestamp": "2026-12-28 22:05:04",
+    "actor": "Nguyễn Thị Lan",
+    "category": "Duyệt phiếu",
+    "action": "Chuyển trạng thái → Đã xác nhận",
+    "detail": "Phiếu #2170 – Hoàng Minh Hằng (HC00001) · Ghi chú: Test duyệt OK"
+  },
+  {
+    "id": 101,
+    "timestamp": "2026-12-28 22:05:04",
+    "actor": "Hoàng Minh Hằng",
+    "category": "Phiếu đánh giá",
+    "action": "Lưu phiếu đánh giá mới",
+    "detail": "Phiếu #2170 – Hoàng Minh Hằng (HC00001, 02/2028) · AI: Loại A"
+  },
+  {
+    "id": 100,
+    "timestamp": "2026-12-28 22:05:04",
+    "actor": "Nguyễn Thị Lan",
+    "category": "Xác thực",
+    "action": "Đăng nhập JWT",
+    "detail": "Tài khoản 'admin' (vai trò: hr) đăng nhập thành công."
+  },
+  {
+    "id": 99,
+    "timestamp": "2026-12-28 22:05:02",
+    "actor": "Nguyễn Thị Lan",
+    "category": "Tiêu chí",
+    "action": "Xóa tiêu chí",
+    "detail": "Đã xóa tiêu chí #6 (Tiêu chí Test Sửa)"
+  },
+  {
+    "id": 98,
+    "timestamp": "2026-12-28 22:05:02",
+    "actor": "Nguyễn Thị Lan",
+    "category": "Tiêu chí",
+    "action": "Thêm tiêu chí mới",
+    "detail": "#6 – Tiêu chí Test (Trọng số 3)"
+  },
+  {
+    "id": 97,
+    "timestamp": "2026-12-28 22:05:02",
+    "actor": "Nguyễn Thị Lan",
+    "category": "Xác thực",
+    "action": "Đăng nhập JWT",
+    "detail": "Tài khoản 'admin' (vai trò: hr) đăng nhập thành công."
+  },
+  {
+    "id": 96,
+    "timestamp": "2026-12-28 22:05:00",
+    "actor": "Nguyễn Thị Lan",
+    "category": "Xác thực",
+    "action": "Đăng nhập JWT",
+    "detail": "Tài khoản 'admin' (vai trò: hr) đăng nhập thành công."
+  },
+  {
+    "id": 95,
+    "timestamp": "2026-12-28 22:04:58",
+    "actor": "Nguyễn Thị Lan",
+    "category": "Xác thực",
+    "action": "Đăng nhập JWT",
+    "detail": "Tài khoản 'admin' (vai trò: hr) đăng nhập thành công."
+  },
+  {
+    "id": 94,
+    "timestamp": "2026-12-28 22:04:57",
+    "actor": "Nguyễn Thị Lan",
+    "category": "Xác thực",
+    "action": "Đăng nhập JWT",
+    "detail": "Tài khoản 'admin' (vai trò: hr) đăng nhập thành công."
+  },
+  {
+    "id": 93,
+    "timestamp": "2026-12-28 22:02:18",
+    "actor": "Đoàn Xuân Thủy",
+    "category": "Duyệt phiếu",
+    "action": "Chuyển trạng thái → Đã xác nhận",
+    "detail": "Phiếu #2170 – Phan Thanh Dung (EN00002) · CBQL chấm lại: 20.0% (P1: 100.0%, P2: 0.0%, AI: C) · Ghi chú: Test biên dưới P1=100, CBQL=0"
+  },
+  {
+    "id": 92,
+    "timestamp": "2026-12-28 22:02:17",
+    "actor": "Phan Thanh Dung",
+    "category": "Phiếu đánh giá",
+    "action": "Lưu phiếu đánh giá mới",
+    "detail": "Phiếu #2170 – Phan Thanh Dung (EN00002, 07/2028) · AI: Loại B"
+  },
+  {
+    "id": 91,
+    "timestamp": "2026-12-28 22:02:17",
+    "actor": "Đoàn Xuân Thủy",
+    "category": "Xác thực",
+    "action": "Đăng nhập JWT",
+    "detail": "Tài khoản 'quanly' (vai trò: manager) đăng nhập thành công."
+  },
+  {
+    "id": 90,
+    "timestamp": "2026-12-28 22:02:16",
+    "actor": "Đoàn Xuân Thủy",
+    "category": "Duyệt phiếu",
+    "action": "Chuyển trạng thái → Đã xác nhận",
+    "detail": "Phiếu #2170 – Phan Thanh Dung (EN00002) · CBQL chấm lại: 80.0% (P1: 0.0%, P2: 100.0%, AI: C) · Ghi chú: Test biên trên P1=0, CBQL=100"
+  },
+  {
+    "id": 89,
+    "timestamp": "2026-12-28 22:02:16",
+    "actor": "Phan Thanh Dung",
+    "category": "Phiếu đánh giá",
+    "action": "Lưu phiếu đánh giá mới",
+    "detail": "Phiếu #2170 – Phan Thanh Dung (EN00002, 06/2028) · AI: Loại B"
+  },
+  {
+    "id": 88,
+    "timestamp": "2026-12-28 22:02:16",
+    "actor": "Đoàn Xuân Thủy",
+    "category": "Xác thực",
+    "action": "Đăng nhập JWT",
+    "detail": "Tài khoản 'quanly' (vai trò: manager) đăng nhập thành công."
+  },
+  {
+    "id": 87,
+    "timestamp": "2026-12-28 22:02:14",
+    "actor": "Hoàng Minh Hằng (HC00001)",
+    "category": "Xác thực",
+    "action": "Đăng nhập JWT",
+    "detail": "Tài khoản 'cbcnv' (vai trò: employee) đăng nhập thành công."
+  },
+  {
+    "id": 86,
+    "timestamp": "2026-12-28 22:02:13",
+    "actor": "Hoàng Minh Hằng (HC00001)",
+    "category": "Xác thực",
+    "action": "Đăng nhập JWT",
+    "detail": "Tài khoản 'cbcnv' (vai trò: employee) đăng nhập thành công."
+  },
+  {
+    "id": 85,
+    "timestamp": "2026-12-28 22:02:12",
+    "actor": "Hoàng Minh Hằng (HC00001)",
+    "category": "Xác thực",
+    "action": "Đăng nhập JWT",
+    "detail": "Tài khoản 'cbcnv' (vai trò: employee) đăng nhập thành công."
+  },
+  {
     "id": 84,
     "timestamp": "2026-12-28 21:38:08",
     "actor": "CBQL",
