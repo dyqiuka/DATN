@@ -1,0 +1,274 @@
+[
+  {
+    "id": 34,
+    "timestamp": "2026-12-27 20:43:05",
+    "actor": "Phan Ngọc Thảo",
+    "category": "Cam kết cải thiện",
+    "action": "Chốt cam kết Loại D → B",
+    "detail": "BS00003 (Phòng Vật tư Thiết bị) · Ưu tiên đúng hạn · Hạn: Trong 30 ngày"
+  },
+  {
+    "id": 33,
+    "timestamp": "2026-12-27 20:43:03",
+    "actor": "CBQL",
+    "category": "Duyệt phiếu",
+    "action": "Chuyển trạng thái → Đã xác nhận",
+    "detail": "Phiếu #2170 – Hoàng Minh Hằng (HC00001) · Ghi chú: Test duyệt OK"
+  },
+  {
+    "id": 32,
+    "timestamp": "2026-12-27 20:43:02",
+    "actor": "Hoàng Minh Hằng",
+    "category": "Phiếu đánh giá",
+    "action": "Lưu phiếu đánh giá mới",
+    "detail": "Phiếu #2170 – Hoàng Minh Hằng (HC00001, 02/2028) · AI: Loại A"
+  },
+  {
+    "id": 31,
+    "timestamp": "2026-12-27 20:43:01",
+    "actor": "HR Admin",
+    "category": "Tiêu chí",
+    "action": "Xóa tiêu chí",
+    "detail": "Đã xóa tiêu chí #6 (Tiêu chí Test Sửa)"
+  },
+  {
+    "id": 30,
+    "timestamp": "2026-12-27 20:43:01",
+    "actor": "HR Admin",
+    "category": "Tiêu chí",
+    "action": "Thêm tiêu chí mới",
+    "detail": "#6 – Tiêu chí Test (Trọng số 3)"
+  },
+  {
+    "id": 29,
+    "timestamp": "2026-12-27 20:41:16",
+    "actor": "HR Admin",
+    "category": "Tiêu chí",
+    "action": "Xóa tiêu chí",
+    "detail": "Đã xóa tiêu chí #6 (Tiêu chí Test Sửa)"
+  },
+  {
+    "id": 28,
+    "timestamp": "2026-12-27 20:41:16",
+    "actor": "HR Admin",
+    "category": "Tiêu chí",
+    "action": "Thêm tiêu chí mới",
+    "detail": "#6 – Tiêu chí Test (Trọng số 3)"
+  },
+  {
+    "id": 27,
+    "timestamp": "2026-12-23 21:34:18",
+    "actor": "Phòng Hành chính Nhân sự",
+    "category": "Kỳ đánh giá",
+    "action": "Mở đợt đánh giá",
+    "detail": "Kỳ Tháng 12/2026 (Từ ngày 28 đến 18)."
+  },
+  {
+    "id": 26,
+    "timestamp": "2026-12-23 21:34:17",
+    "actor": "Phòng Hành chính Nhân sự",
+    "category": "Kỳ đánh giá",
+    "action": "Đóng & Khóa đợt đánh giá",
+    "detail": "Kỳ Tháng 12/2026 (Từ ngày 28 đến 18)."
+  },
+  {
+    "id": 25,
+    "timestamp": "2026-12-23 21:18:34",
+    "actor": "Trần Khương Nam",
+    "category": "Phiếu đánh giá",
+    "action": "Lưu phiếu đánh giá mới",
+    "detail": "Phiếu #2169 – Trần Khương Nam (HC00004, 01/2027) · AI: Loại C"
+  },
+  {
+    "id": 24,
+    "timestamp": "2026-12-23 21:18:34",
+    "actor": "Phan Ngọc Thảo",
+    "category": "Phiếu đánh giá",
+    "action": "Lưu phiếu đánh giá mới",
+    "detail": "Phiếu #2168 – Phan Ngọc Thảo (BS00003, 01/2027) · AI: Loại D"
+  },
+  {
+    "id": 23,
+    "timestamp": "2026-12-23 21:18:34",
+    "actor": "Phan Thanh Dung",
+    "category": "Phiếu đánh giá",
+    "action": "Lưu phiếu đánh giá mới",
+    "detail": "Phiếu #2167 – Phan Thanh Dung (EN00002, 01/2027) · AI: Loại D"
+  },
+  {
+    "id": 22,
+    "timestamp": "2026-12-23 21:18:34",
+    "actor": "Hoàng Minh Hằng",
+    "category": "Phiếu đánh giá",
+    "action": "Lưu phiếu đánh giá mới",
+    "detail": "Phiếu #2166 – Hoàng Minh Hằng (HC00001, 01/2027) · AI: Loại A"
+  },
+  {
+    "id": 21,
+    "timestamp": "2026-12-22 23:43:08",
+    "actor": "CBQL",
+    "category": "Duyệt phiếu",
+    "action": "Chuyển trạng thái → Đã xác nhận",
+    "detail": "Phiếu #2166 – Hoàng Minh Hằng (HC00001) · Ghi chú: Test duyệt OK"
+  },
+  {
+    "id": 20,
+    "timestamp": "2026-12-22 23:43:08",
+    "actor": "Hoàng Minh Hằng",
+    "category": "Phiếu đánh giá",
+    "action": "Lưu phiếu đánh giá mới",
+    "detail": "Phiếu #2166 – Hoàng Minh Hằng (HC00001, 01/2027) · AI: Loại A"
+  },
+  {
+    "id": 19,
+    "timestamp": "2026-12-22 23:43:06",
+    "actor": "HR Admin",
+    "category": "Tiêu chí",
+    "action": "Xóa tiêu chí",
+    "detail": "Đã xóa tiêu chí #6 (Tiêu chí Test Sửa)"
+  },
+  {
+    "id": 18,
+    "timestamp": "2026-12-22 23:43:06",
+    "actor": "HR Admin",
+    "category": "Tiêu chí",
+    "action": "Thêm tiêu chí mới",
+    "detail": "#6 – Tiêu chí Test (Trọng số 3)"
+  },
+  {
+    "id": 17,
+    "timestamp": "2026-12-22 22:06:04",
+    "actor": "Chuyên viên Nhân sự (HR)",
+    "category": "Duyệt phiếu",
+    "action": "Chuyển trạng thái → Đã đưa vào tổng hợp",
+    "detail": "Phiếu #2162 – Phan Ngọc Thảo (BS00003) · Ghi chú: Đồng ý kết quả thực hiện công việc."
+  },
+  {
+    "id": 16,
+    "timestamp": "2026-12-22 22:06:04",
+    "actor": "Chuyên viên Nhân sự (HR)",
+    "category": "Duyệt phiếu",
+    "action": "Chuyển trạng thái → Đã đưa vào tổng hợp",
+    "detail": "Phiếu #2163 – Phan Ngọc Thảo (BS00003) · Ghi chú: Đồng ý kết quả thực hiện công việc."
+  },
+  {
+    "id": 15,
+    "timestamp": "2026-12-22 22:06:03",
+    "actor": "Chuyên viên Nhân sự (HR)",
+    "category": "Duyệt phiếu",
+    "action": "Chuyển trạng thái → Đã đưa vào tổng hợp",
+    "detail": "Phiếu #2164 – Hoàng Minh Hằng (HC00001) · Ghi chú: Đồng ý kết quả thực hiện công việc."
+  },
+  {
+    "id": 14,
+    "timestamp": "2026-12-22 22:06:01",
+    "actor": "Chuyên viên Nhân sự (HR)",
+    "category": "Duyệt phiếu",
+    "action": "Chuyển trạng thái → Đã đưa vào tổng hợp",
+    "detail": "Phiếu #2165 – Hoàng Minh Hằng (HC00001) · Ghi chú: Đồng ý kết quả thực hiện công việc."
+  },
+  {
+    "id": 13,
+    "timestamp": "2026-12-22 21:53:14",
+    "actor": "CBQL",
+    "category": "Duyệt phiếu",
+    "action": "Chuyển trạng thái → Đã xác nhận",
+    "detail": "Phiếu #2166 – Hoàng Minh Hằng (HC00001) · Ghi chú: Test duyệt OK"
+  },
+  {
+    "id": 12,
+    "timestamp": "2026-12-22 21:53:14",
+    "actor": "Hoàng Minh Hằng",
+    "category": "Phiếu đánh giá",
+    "action": "Lưu phiếu đánh giá mới",
+    "detail": "Phiếu #2166 – Hoàng Minh Hằng (HC00001, 01/2027) · AI: Loại A"
+  },
+  {
+    "id": 11,
+    "timestamp": "2026-12-22 21:53:12",
+    "actor": "HR Admin",
+    "category": "Tiêu chí",
+    "action": "Xóa tiêu chí",
+    "detail": "Đã xóa tiêu chí #6 (Tiêu chí Test Sửa)"
+  },
+  {
+    "id": 10,
+    "timestamp": "2026-12-22 21:53:12",
+    "actor": "HR Admin",
+    "category": "Tiêu chí",
+    "action": "Thêm tiêu chí mới",
+    "detail": "#6 – Tiêu chí Test (Trọng số 3)"
+  },
+  {
+    "id": 9,
+    "timestamp": "2026-12-22 19:48:22",
+    "actor": "CBQL",
+    "category": "Duyệt phiếu",
+    "action": "Chuyển trạng thái → Đã xác nhận",
+    "detail": "Phiếu #2164 – Hoàng Minh Hằng (HC00001) · Ghi chú: Đồng ý kết quả thực hiện công việc."
+  },
+  {
+    "id": 8,
+    "timestamp": "2026-12-22 19:48:20",
+    "actor": "CBQL",
+    "category": "Duyệt phiếu",
+    "action": "Chuyển trạng thái → Đã xác nhận",
+    "detail": "Phiếu #2165 – Hoàng Minh Hằng (HC00001) · Ghi chú: Đồng ý kết quả thực hiện công việc."
+  },
+  {
+    "id": 7,
+    "timestamp": "2026-12-22 19:48:10",
+    "actor": "Người kiểm tra",
+    "category": "Duyệt phiếu",
+    "action": "Chuyển trạng thái → Chờ quản lý đánh giá",
+    "detail": "Phiếu #2164 – Hoàng Minh Hằng (HC00001) · Ghi chú: Đồng ý kết quả thực hiện công việc."
+  },
+  {
+    "id": 6,
+    "timestamp": "2026-12-22 19:48:08",
+    "actor": "Người kiểm tra",
+    "category": "Duyệt phiếu",
+    "action": "Chuyển trạng thái → Chờ quản lý đánh giá",
+    "detail": "Phiếu #2165 – Hoàng Minh Hằng (HC00001) · Ghi chú: Đồng ý kết quả thực hiện công việc."
+  },
+  {
+    "id": 5,
+    "timestamp": "2026-12-22 19:47:46",
+    "actor": "Hoàng Minh Hằng",
+    "category": "Phiếu đánh giá",
+    "action": "Lưu phiếu đánh giá mới",
+    "detail": "Phiếu #2165 – Hoàng Minh Hằng (HC00001, 12/2026) · AI: Loại A"
+  },
+  {
+    "id": 4,
+    "timestamp": "2026-12-22 19:46:31",
+    "actor": "Hoàng Minh Hằng",
+    "category": "Phiếu đánh giá",
+    "action": "Lưu phiếu đánh giá mới",
+    "detail": "Phiếu #2164 – Hoàng Minh Hằng (HC00001, 12/2026) · AI: Loại A"
+  },
+  {
+    "id": 3,
+    "timestamp": "2026-12-22 19:44:54",
+    "actor": "Phòng Hành chính Nhân sự",
+    "category": "Kỳ đánh giá",
+    "action": "Mở đợt đánh giá",
+    "detail": "Kỳ Tháng 12/2026 (Từ ngày 28 đến 18)."
+  },
+  {
+    "id": 2,
+    "timestamp": "2026-12-22 19:44:52",
+    "actor": "Phòng Hành chính Nhân sự",
+    "category": "Kỳ đánh giá",
+    "action": "Đóng & Khóa đợt đánh giá",
+    "detail": "Kỳ Tháng 12/2026 (Từ ngày 28 đến 18)."
+  },
+  {
+    "id": 1,
+    "timestamp": "2026-12-22 19:44:52",
+    "actor": "Hệ thống HR-Insight AI",
+    "category": "Hệ thống",
+    "action": "Khởi tạo & Nạp mô hình AI",
+    "detail": "Mô hình HR-Insight Adaptive Hybrid đã sẵn sàng phục vụ đánh giá 3 cấp."
+  }
+]

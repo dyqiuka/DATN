@@ -1,0 +1,51 @@
+{
+  "groups": {
+    "don_vi": {
+      "accuracy_gap": 0.0097,
+      "items": [
+        {
+          "group": "Công ty CP Năng lượng Hacom",
+          "count": 151,
+          "accuracy": 0.9404,
+          "rate_A": 0.4106,
+          "rate_D": 0.2517
+        },
+        {
+          "group": "Công ty CP Đầu tư và Xây lắp Bình Sơn",
+          "count": 146,
+          "accuracy": 0.9315,
+          "rate_A": 0.2671,
+          "rate_D": 0.274
+        },
+        {
+          "group": "Công ty CPĐT Hacom Holdings",
+          "count": 136,
+          "accuracy": 0.9412,
+          "rate_A": 0.3235,
+          "rate_D": 0.1618
+        }
+      ]
+    },
+    "cap_bac": {
+      "accuracy_gap": 0.0536,
+      "items": [
+        {
+          "group": "Nhân viên/Chuyên viên",
+          "count": 358,
+          "accuracy": 0.9469,
+          "rate_A": 0.3464,
+          "rate_D": 0.2318
+        },
+        {
+          "group": "Phó phòng/Ban trở lên",
+          "count": 75,
+          "accuracy": 0.8933,
+          "rate_A": 0.28,
+          "rate_D": 0.2267
+        }
+      ]
+    }
+  },
+  "overall_verdict": "Đạt chuẩn công bằng (Độ lệch Accuracy tối đa 5.36% <= 6%)",
+  "max_accuracy_gap": 0.0536
+}

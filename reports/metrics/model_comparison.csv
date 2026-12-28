@@ -1,0 +1,6 @@
+model,stage,accuracy,macro_f1,macro_precision,macro_recall,roc_auc_ovr,test_infer_ms
+HR-Insight Adaptive Hybrid,Tuned/Final,0.9376,0.9277,0.9245,0.9314,0.9921,71.14
+CatBoost,Tuned/Final,0.9076,0.8938,0.8902,0.9001,0.9878,9.64
+LightGBM,Tuned/Final,0.8961,0.8738,0.8745,0.8741,0.9876,20.32
+XGBoost,Tuned/Final,0.8938,0.8719,0.8724,0.8722,0.9862,16.97
+Random Forest,Tuned/Final,0.8684,0.8441,0.8496,0.8421,0.978,90.54

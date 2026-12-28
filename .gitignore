@@ -1,0 +1,15 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+data/hr_insight.db
+.ipynb_checkpoints/
+.DS_Store
+node_modules/
+.next/
+out/
+catboost_info/
+*.log
+.env
+.env.local

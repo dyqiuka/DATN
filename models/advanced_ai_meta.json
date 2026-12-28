@@ -1,0 +1,7 @@
+{
+  "anomaly_model": "IsolationForest (n_estimators=100, contamination=8%)",
+  "forecaster_model": "HistGradientBoostingRegressor (T_t -> T_{t+1})",
+  "forecaster_mae": 3.751,
+  "forecaster_r2": 0.6937,
+  "seq_samples": 1980
+}

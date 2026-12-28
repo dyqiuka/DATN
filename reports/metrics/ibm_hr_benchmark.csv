@@ -1,0 +1,6 @@
+dataset,model,accuracy,macro_f1,roc_auc
+IBM HR Analytics (n=1470),HR-Insight Adaptive Hybrid,0.8605,0.7234,0.8139
+IBM HR Analytics (n=1470),XGBoost,0.8878,0.7221,0.7829
+IBM HR Analytics (n=1470),LightGBM,0.8639,0.6587,0.7953
+IBM HR Analytics (n=1470),CatBoost,0.8639,0.6587,0.7946
+IBM HR Analytics (n=1470),Random Forest,0.8503,0.6342,0.8023
