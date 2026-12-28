@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { AlertTriangle, Download, Eye, Play, Printer, Search, Sliders, Sparkles, Trash2, Upload, X } from "lucide-react";
 import { api } from "@/lib/api";
 import ShapBarChart from "./ShapBarChart";
+import type { SummaryPreset } from "./HrDashboardView";
 
 function gradeBadge(g: string) {
   const map: Record<string, string> = {
@@ -16,13 +17,13 @@ function gradeBadge(g: string) {
   return `inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold border ${map[g] || "bg-slate-100 text-slate-700"}`;
 }
 
-export default function SummaryAIView() {
+export default function SummaryAIView({ initialPreset }: { initialPreset?: SummaryPreset | null }) {
   const [tab, setTab] = useState<"db" | "batch" | "whatif">("db");
   const [records, setRecords] = useState<any[]>([]);
-  const [donVi, setDonVi] = useState("Tất cả");
-  const [thang, setThang] = useState("12");
-  const [gradeAi, setGradeAi] = useState("Tất cả");
-  const [onlyWarn, setOnlyWarn] = useState(false);
+  const [donVi, setDonVi] = useState(initialPreset?.donVi || "Tất cả");
+  const [thang, setThang] = useState(initialPreset?.thang || "12");
+  const [gradeAi, setGradeAi] = useState(initialPreset?.gradeAi || "Tất cả");
+  const [onlyWarn, setOnlyWarn] = useState(Boolean(initialPreset?.onlyWarn));
   const [onlyDiscipline, setOnlyDiscipline] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [loading, setLoading] = useState(false);

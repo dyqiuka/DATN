@@ -13,6 +13,7 @@ import {
   Cpu,
   FileText,
   History,
+  LayoutDashboard,
   Lock,
   LogOut,
   PanelLeftClose,
@@ -29,6 +30,7 @@ import {
 } from "lucide-react";
 import { api, getAuthToken, setAuthToken, setUnauthorizedHandler } from "@/lib/api";
 import EmployeePortalView from "@/components/EmployeePortalView";
+import HrDashboardView, { SummaryPreset } from "@/components/HrDashboardView";
 import SummaryAIView from "@/components/SummaryAIView";
 import EvaluationFormView from "@/components/EvaluationFormView";
 import ApprovalWorkflowView from "@/components/ApprovalWorkflowView";
@@ -45,6 +47,7 @@ import WebSettingsModal, { DEFAULT_WEB_PREFS, WebPrefs } from "@/components/WebS
 
 type RoleKey = "employee" | "manager" | "hr";
 type NavKey =
+  | "hr_dashboard"
   | "portal"
   | "summary"
   | "form"
@@ -127,10 +130,11 @@ const ROLE_CONFIG: Record<
   },
   hr: {
     label: "Phòng Hành chính Nhân sự",
-    desc: "Tổng hợp đánh giá, Hồ sơ & Cấu hình",
-    defaultNav: "summary",
+    desc: "Tổng quan điều hành, Đánh giá, Hồ sơ & Cấu hình",
+    defaultNav: "hr_dashboard",
     icon: ShieldCheck,
     menus: [
+      { key: "hr_dashboard", label: "Tổng quan (Dashboard)", icon: LayoutDashboard },
       { key: "summary", label: "Tổng hợp đánh giá & What-If", icon: ClipboardList },
       { key: "form", label: "Lập phiếu & Biểu mẫu BM.01", icon: FileText },
       { key: "employees", label: "Quản lý Hồ sơ Nhân viên", icon: Users },
@@ -142,6 +146,7 @@ const ROLE_CONFIG: Record<
 };
 
 const NAV_TITLES: Record<NavKey, string> = {
+  hr_dashboard: "Tổng quan Điều hành Nhân sự (HR Dashboard)",
   portal: "Phiếu của tôi & Góc Phát triển",
   summary: "Tổng hợp đánh giá & Phân tích",
   form: "Bản đánh giá định kỳ (BM.ĐGXLNS.01)",
@@ -165,7 +170,8 @@ export default function HomePage() {
   const [loggingIn, setLoggingIn] = useState(false);
   const [sessionToast, setSessionToast] = useState<string | null>(null);
 
-  const [nav, setNav] = useState<NavKey>("summary");
+  const [nav, setNav] = useState<NavKey>("hr_dashboard");
+  const [summaryPreset, setSummaryPreset] = useState<SummaryPreset | null>(null);
   const [health, setHealth] = useState<{ status: string; model: string } | null>(null);
   const [geminiKey, setGeminiKey] = useState("");
   const [avatarMenuOpen, setAvatarMenuOpen] = useState(false);
@@ -491,7 +497,7 @@ export default function HomePage() {
     <div className={`min-h-screen flex ${webPrefs.theme === "dark" ? "dark-theme" : ""} ${fontCls}`}>
       {/* Unified Luminous Glass Sidebar */}
       <aside
-        className={`no-print sidebar-surface bg-white border-r border-slate-200 flex flex-col justify-between shrink-0 transition-all duration-200 ${
+        className={`no-print sidebar-surface sticky top-0 h-screen overflow-y-auto bg-white border-r border-slate-200 flex flex-col justify-between shrink-0 transition-all duration-200 ${
           webPrefs.compactSidebar ? "w-[72px] p-3" : "w-[268px] p-4"
         }`}
       >
@@ -549,7 +555,10 @@ export default function HomePage() {
                 return (
                   <button
                     key={item.key}
-                    onClick={() => setNav(item.key)}
+                    onClick={() => {
+                      setNav(item.key);
+                      window.scrollTo({ top: 0 });
+                    }}
                     title={webPrefs.compactSidebar ? item.label : undefined}
                     className={`w-full flex items-center ${
                       webPrefs.compactSidebar ? "justify-center px-2 py-2.5" : "gap-3 px-3 py-2"
@@ -743,8 +752,18 @@ export default function HomePage() {
         {/* Page Content */}
         <main className="flex-1 p-6 lg:p-8 overflow-y-auto text-slate-900">
           <div key={activeNav} className="max-w-7xl mx-auto animate-fade-up">
+            {activeNav === "hr_dashboard" && (
+              <HrDashboardView
+                onNavigate={(target, preset) => {
+                  const next = target as NavKey;
+                  if (preset) setSummaryPreset(preset);
+                  else setSummaryPreset(null);
+                  setNav(allowedNavs.has(next) ? next : currentRole.defaultNav);
+                }}
+              />
+            )}
             {activeNav === "portal" && <EmployeePortalView loggedInMaNv="HC00001" />}
-            {activeNav === "summary" && <SummaryAIView />}
+            {activeNav === "summary" && <SummaryAIView initialPreset={summaryPreset} />}
             {activeNav === "form" && <EvaluationFormView />}
             {activeNav === "approval" && <ApprovalWorkflowView />}
             {activeNav === "mgr_history" && <ManagerHistoryView />}
