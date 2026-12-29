@@ -160,7 +160,7 @@ def test_demo_200_and_workflow_roundtrip():
         assert d["elapsed_ms"] < 3000.0
         assert "drift_report" in d and "max_psi" in d["drift_report"]
 
-        # Submit form for a fresh period -> duplicate blocked (409) -> workflow transition
+        # Submit form for a fresh period (Lần 1) -> submit revision (Lần 2) -> server keeps ONLY Lần 2 as latest & preserves history
         r_sub = client.post(
             "/predict/single",
             headers=headers,
@@ -169,18 +169,20 @@ def test_demo_200_and_workflow_roundtrip():
                 "ho_ten": "Hoàng Minh Hằng",
                 "thang": 2,
                 "nam": 2028,
-                "ty_le_hoan_thanh_kpi": 96.0,
-                "ty_le_tre_han": 8.0,
+                "ty_le_hoan_thanh_kpi": 90.0,
+                "ty_le_tre_han": 15.0,
                 "trang_thai_duyet": "Chờ kiểm tra",
                 "save_to_db": True,
             },
         )
         assert r_sub.status_code == 200
-        rec_id = r_sub.json()["saved_id"]
-        assert rec_id is not None
+        assert r_sub.json()["lan_danh_gia"] == 1
+        assert r_sub.json()["is_latest"] is True
+        rec_id_1 = r_sub.json()["saved_id"]
+        assert rec_id_1 is not None
 
-        # Duplicate submit in same (ma_nv, thang, nam) must be rejected with 409
-        r_dup = client.post(
+        # Lần nộp thứ 2 trong cùng kỳ: được phép lưu làm Lần 2 (is_latest=True), Lần 1 thành lịch sử (is_latest=False, Đã thay thế)
+        r_rev2 = client.post(
             "/predict/single",
             headers=headers,
             json={
@@ -194,7 +196,19 @@ def test_demo_200_and_workflow_roundtrip():
                 "save_to_db": True,
             },
         )
-        assert r_dup.status_code == 409
+        assert r_rev2.status_code == 200
+        assert r_rev2.json()["lan_danh_gia"] == 2
+        assert r_rev2.json()["is_latest"] is True
+        rec_id = r_rev2.json()["saved_id"]
+        assert rec_id != rec_id_1
+
+        # Mặc định GET /records chỉ trả bản mới nhất (Lần 2); include_history=true trả đủ cả Lần 1 & Lần 2
+        recs_latest = [r for r in client.get("/records?ma_nv=HC00001&thang=2", headers=headers).json() if r["nam"] == 2028]
+        assert len(recs_latest) == 1 and recs_latest[0]["id"] == rec_id and recs_latest[0]["lan_danh_gia"] == 2
+        recs_all = [r for r in client.get("/records?ma_nv=HC00001&thang=2&include_history=true", headers=headers).json() if r["nam"] == 2028]
+        assert len(recs_all) == 2
+        old_row = next(r for r in recs_all if r["id"] == rec_id_1)
+        assert old_row["is_latest"] is False and old_row["trang_thai_duyet"] == "Đã thay thế"
 
         r_wf = client.patch(
             f"/forms/{rec_id}/workflow",
@@ -204,10 +218,10 @@ def test_demo_200_and_workflow_roundtrip():
         assert r_wf.status_code == 200
         assert r_wf.json()["trang_thai_duyet"] == "Đã xác nhận"
 
-        # Dọn sạch bản ghi test để không làm trùng dữ liệu thật trong SQLite
+        # Dọn sạch cả 2 bản ghi test để không làm trùng dữ liệu thật trong SQLite
         from src.db.database import EvaluationRecord, SessionLocal
         with SessionLocal() as db:
-            db.query(EvaluationRecord).filter(EvaluationRecord.id == rec_id).delete()
+            db.query(EvaluationRecord).filter(EvaluationRecord.id.in_([rec_id_1, rec_id])).delete(synchronize_session=False)
             db.commit()
 
 

@@ -42,6 +42,9 @@ FEATURE_LABELS_VI = {
     "inter_momentum": "Xu hướng phong độ gần đây",
     "inter_discipline_risk": "Kỷ luật & chuyên cần",
     "inter_hr_composite": "Tổng thể hiệu suất & tiến độ",
+    "don_vi": "Đơn vị công tác",
+    "phong_ban": "Phòng ban",
+    "cap_bac": "Cấp bậc",
 }
 
 
@@ -232,17 +235,17 @@ def explain_batch_predictions(
         cls_idx = int(pred_indices[i])
         grade_str = class_labels[cls_idx]
         if grade_str in {"C", "D"}:
-            cause_txt = ", ".join(x["label"] for x in positives) or "một số chỉ số chưa đạt ngưỡng mục tiêu"
+            cause_txt = ", ".join(x["label"] for x in positives) or "chỉ số chưa đạt ngưỡng"
             help_txt = negatives[0]["label"] if negatives else ""
-            summary = f"AI xếp loại {grade_str} — Yếu tố cần ưu tiên cải thiện: {cause_txt}."
+            summary = f"AI xếp loại {grade_str} · Cần cải thiện: {cause_txt}."
             if help_txt:
-                summary += f" Điểm tích cực đang giữ nhịp: {help_txt}."
+                summary += f" Giữ nhịp tốt: {help_txt}."
         else:
-            pos_txt = ", ".join(x["label"] for x in positives) or "các chỉ số ổn định đồng đều"
+            pos_txt = ", ".join(x["label"] for x in positives) or "các chỉ số đồng đều"
             neg_txt = negatives[0]["label"] if negatives else ""
-            summary = f"AI xếp loại {grade_str} — Điểm mạnh nổi bật: {pos_txt}."
+            summary = f"AI xếp loại {grade_str} · Điểm mạnh: {pos_txt}."
             if neg_txt:
-                summary += f" Gợi ý tối ưu thêm: {neg_txt}."
+                summary += f" Lưu ý thêm: {neg_txt}."
         explanations.append(
             {
                 "top_factors": row_items[:top_k],

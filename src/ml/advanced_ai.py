@@ -149,41 +149,41 @@ def generate_counterfactual_upgrade(
                 "achieved_prob": cur_prob_a,
                 "feasibility": "Khả thi trong 1 kỳ",
                 "feasibility_level": "easy",
-                "deadline": "Duy trì xuyên suốt kỳ tới (30 ngày)",
-                "manager_support": "CBQL giao thêm đầu việc trọng tâm phù hợp năng lực và ghi nhận xét thưởng định kỳ.",
+                "deadline": "30 ngày (kỳ tới)",
+                "manager_support": "Giao đầu việc trọng tâm và ghi nhận thưởng định kỳ.",
                 "changes": [
-                    f"Duy trì hoàn thành KPI từ {max(90.0, round(b_kpi - 2.0, 1))}% trở lên",
-                    f"Giữ tỷ lệ trễ hạn dưới {min(10.0, round(b_late + 2.0, 1))}%",
+                    f"Giữ KPI ≥ {max(90.0, round(b_kpi - 2.0, 1))}%",
+                    f"Giữ trễ hạn ≤ {min(10.0, round(b_late + 2.0, 1))}%",
                 ],
-                "summary": "Giữ vững nhịp làm việc hiện tại để bảo toàn Loại A kỳ tới.",
+                "summary": "Giữ ổn định KPI và tiến độ để bảo toàn Loại A.",
             },
             {
-                "strategy": "Tăng đệm an toàn 360° & Tác phong",
+                "strategy": "Tăng đệm 360° & Tác phong",
                 "target_grade": "A",
                 "achieved_prob": min(99.9, round(cur_prob_a + 0.5, 1)),
                 "feasibility": "Khả thi trong 1 kỳ",
                 "feasibility_level": "easy",
-                "deadline": "Trong 30 ngày (kỳ đánh giá kế tiếp)",
-                "manager_support": "CBQL tạo điều kiện tham gia nhóm phối hợp liên phòng ban hoặc kèm cặp nhân sự mới.",
+                "deadline": "30 ngày (kỳ tới)",
+                "manager_support": "Tạo điều kiện phối hợp liên phòng ban hoặc kèm nhân sự mới.",
                 "changes": [
-                    f"Duy trì điểm phối hợp đồng nghiệp 360° ≥ {max(85.0, round(b_360, 1))} điểm",
-                    "Không đi muộn quá 1 ngày/tháng và không phát sinh vi phạm kỷ luật",
+                    f"Giữ điểm 360° ≥ {max(85.0, round(b_360, 1))} điểm",
+                    "Đi muộn ≤ 1 ngày/tháng, không vi phạm kỷ luật",
                 ],
-                "summary": "Tạo vùng đệm an toàn kể cả khi khối lượng công việc kỳ tới tăng cao.",
+                "summary": "Giữ phối hợp tốt và chuyên cần để giữ vững Loại A.",
             },
             {
-                "strategy": "Bứt phá chuyên môn (Phần II)",
+                "strategy": "Giữ vững chuyên môn (Phần II)",
                 "target_grade": "A",
                 "achieved_prob": min(99.9, round(cur_prob_a + 0.8, 1)),
                 "feasibility": "Khả thi trong 1 kỳ",
                 "feasibility_level": "easy",
-                "deadline": "Trong 30–60 ngày (quý hiện tại)",
-                "manager_support": "CBQL đề xuất khóa đào tạo nâng cao hoặc phân công chủ trì sáng kiến cải tiến.",
+                "deadline": "30–60 ngày",
+                "manager_support": "Đề xuất khóa đào tạo nâng cao hoặc chủ trì sáng kiến mới.",
                 "changes": [
-                    f"Giữ điểm chuyên môn Phần II ≥ {max(88.0, round(b_p2, 1))}%",
-                    "Chủ động nhận thêm 1–2 đầu việc trọng tâm để giữ vững vị trí nhóm đầu",
+                    f"Giữ Phần II ≥ {max(88.0, round(b_p2, 1))}%",
+                    "Nhận thêm 1–2 đầu việc trọng tâm trong kỳ",
                 ],
-                "summary": "Củng cố vị thế xuất sắc để xét khen thưởng cuối quý/năm.",
+                "summary": "Củng cố năng lực chuyên môn để xét thưởng định kỳ.",
             },
         ]
         return {
@@ -194,7 +194,7 @@ def generate_counterfactual_upgrade(
             "changes": keep_plans[0]["changes"],
             "available_targets": ["A"],
             "plans_by_grade": {"A": keep_plans},
-            "message_vi": "Bạn đã đạt hạng cao nhất (Loại A). Bấm đổi phương án để xem các cách giữ vững Loại A kỳ tới!",
+            "message_vi": "Đang đạt Loại A. Chọn 'Phương án khác' để xem gợi ý giữ hạng kỳ tới.",
         }
 
     target_idx = cur_idx - 1  # D->C, C->B, B->A
@@ -439,23 +439,23 @@ def generate_counterfactual_upgrade(
         achieved_cls = int(f_preds[best_k])
         prob_val = round(float(f_probs[best_k, achieved_cls]) * 100.0, 1)
         deadline_txt = (
-            "Trong 30 ngày (kỳ đánh giá tới)"
+            "30 ngày (1 kỳ)"
             if feas_level == "easy"
-            else ("Trong 30–45 ngày (tập trung cao độ)" if feas_level == "medium" else "Trong 60 ngày (lộ trình 2 kỳ)")
+            else ("30–45 ngày" if feas_level == "medium" else "60 ngày (2 kỳ)")
         )
         support_parts: list[str] = []
         if d_late <= -0.5:
-            support_parts.append("CBQL rà soát lại độ ưu tiên đầu việc & kiểm tra tiến độ giữa tuần")
+            support_parts.append("Rà soát ưu tiên đầu việc giữa tuần")
         if d_kpi >= 0.5:
-            support_parts.append("thống nhất rõ chỉ tiêu KPI đầu tháng và tháo gỡ vướng mắc nguồn lực")
+            support_parts.append("Chốt chỉ tiêu KPI rõ ngay đầu tháng")
         if d_360 >= 0.5:
-            support_parts.append("sắp xếp đầu mối phối hợp nhóm để tăng tương tác 360°")
+            support_parts.append("Tăng đầu mối phối hợp nhóm 360°")
         if d_p1 >= 0.5 or d_kl < 0:
-            support_parts.append("nhắc nhở nhẹ nhàng về chuyên cần và tuân thủ quy trình")
+            support_parts.append("Nhắc chuyên cần & tuân thủ quy trình")
         manager_support_txt = (
-            "; ".join(support_parts[:2]).capitalize() + "."
+            "; ".join(support_parts[:2]) + "."
             if support_parts
-            else "CBQL trao đổi 1-1 đầu kỳ để chốt mục tiêu và theo dõi tiến độ hàng tuần."
+            else "Trao đổi 1-1 đầu kỳ để chốt mục tiêu và theo dõi hàng tuần."
         )
         return {
             "strategy": strategy_name,
@@ -566,7 +566,7 @@ def generate_counterfactual_upgrade(
         "changes": best_plan["changes"],
         "available_targets": available_targets,
         "plans_by_grade": plans_by_grade,
-        "message_vi": f"Để AI nâng hạng từ Loại {cur_grade} → Loại {best_plan['target_grade']} (xác suất {best_plan['achieved_prob']}%): {best_plan['summary']}",
+        "message_vi": f"Lên Loại {best_plan['target_grade']} ({best_plan['achieved_prob']}%): {best_plan['summary']}",
     }
 
 

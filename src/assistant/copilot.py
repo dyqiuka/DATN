@@ -45,36 +45,31 @@ def _offline_summary(question: str, records: list[dict[str, Any]]) -> str:
             reasons.append(f"điểm 360° đồng nghiệp thấp ({latest['diem_360_dong_nghiep']:.1f})")
         if latest.get("xu_huong_3_thang", 0) < -3:
             reasons.append(f"đà 3 tháng gần đây giảm {abs(latest['xu_huong_3_thang']):.1f} điểm")
-        reason_str = "; ".join(reasons) if reasons else "chưa ghi nhận điểm trừ nghiêm trọng ở kỳ gần nhất"
+        reason_str = "; ".join(reasons) if reasons else "không có chỉ số bất thường kỳ gần nhất"
         return (
-            f"**Phân tích rủi ro – {name} ({ma_nv}):**\n"
-            f"- Kỳ gần nhất (T{latest['thang']}/{latest['nam']}): AI xếp loại **{latest.get('xep_loai_ai')}** "
-            f"(Truyền thống: {latest.get('xep_loai_truyen_thong')}), "
-            f"Cảnh báo phong độ: **{'CÓ' if latest.get('canh_bao_phong_do') else 'KHÔNG'}**.\n"
-            f"- Nguyên nhân chính: {reason_str}.\n"
-            f"- Các tháng từng có cảnh báo trong năm: {', '.join(warn_months) if warn_months else 'Không có'}."
+            f"Rủi ro – {name} ({ma_nv}):\n"
+            f"- Kỳ T{latest['thang']}/{latest['nam']}: AI Loại {latest.get('xep_loai_ai')} (Cũ: {latest.get('xep_loai_truyen_thong')}) · Cần hỗ trợ: {'CÓ' if latest.get('canh_bao_phong_do') else 'KHÔNG'}.\n"
+            f"- Điểm chú ý: {reason_str}.\n"
+            f"- Tháng có tín hiệu rủi ro: {', '.join(warn_months) if warn_months else 'Không có'}."
         )
 
     if any(k in q for k in ["đào tạo", "cải thiện", "gợi ý", "lộ trình"]):
         tips = []
         if avg_late > 15:
-            tips.append("Khóa học Quản lý thời gian & Lập kế hoạch sprint (do tỷ lệ trễ hạn TB là " + f"{avg_late:.1f}%)")
+            tips.append(f"Quản lý tiến độ & ưu tiên việc (trễ hạn TB {avg_late:.1f}%)")
         if latest.get("diem_360_dong_nghiep", 100) < 75:
-            tips.append("Đào tạo kỹ năng giao tiếp & phối hợp nhóm 360°")
+            tips.append("Kỹ năng phối hợp & giao tiếp nhóm 360°")
         if latest.get("gio_dao_tao", 0) < 6:
-            tips.append("Bổ sung tối thiểu 8 giờ đào tạo chuyên môn/quý")
+            tips.append("Bổ sung tối thiểu 8 giờ đào tạo/quý")
         if not tips:
-            tips.append("Duy trì phong độ hiện tại và tham gia mentoring cho nhân sự mới")
-        return f"**Gợi ý phát triển cho {name} ({ma_nv}):**\n- " + "\n- ".join(tips)
+            tips.append("Giữ vững phong độ và kèm cặp nhân sự mới")
+        return f"Đề xuất cho {name} ({ma_nv}):\n- " + "\n- ".join(tips)
 
     return (
-        f"**Tổng hợp hồ sơ 12 tháng – {name} ({ma_nv} | {dept}):**\n"
-        f"- **Kỳ gần nhất (T{latest['thang']}/{latest['nam']}):** KPI `{latest.get('ty_le_hoan_thanh_kpi', 0):.1f}%`, "
-        f"Trễ hạn `{latest.get('ty_le_tre_han', 0):.1f}%`, Điểm CBQL `{latest.get('diem_cbql', 0):.1f}`, "
-        f"AI xếp loại **{latest.get('xep_loai_ai')}**.\n"
-        f"- **Trung bình cả năm ({len(records_sorted)} tháng):** Điểm CBQL `{avg_cbql:.1f}`, KPI `{avg_kpi:.1f}%`, Trễ hạn `{avg_late:.1f}%`.\n"
-        f"- **Đỉnh / Đáy phong độ:** Cao nhất T{best_m['thang']} (`{best_m['diem_cbql']:.1f}`), thấp nhất T{worst_m['thang']} (`{worst_m['diem_cbql']:.1f}`).\n"
-        f"- **Chuỗi xếp loại 6 tháng gần nhất:** `{grade_seq}`."
+        f"Tổng hợp {len(records_sorted)} kỳ – {name} ({ma_nv} · {dept}):\n"
+        f"- Gần nhất (T{latest['thang']}/{latest['nam']}): KPI {latest.get('ty_le_hoan_thanh_kpi', 0):.1f}% · Trễ hạn {latest.get('ty_le_tre_han', 0):.1f}% · CBQL {latest.get('diem_cbql', 0):.1f}% · AI Loại {latest.get('xep_loai_ai')}.\n"
+        f"- Trung bình: CBQL {avg_cbql:.1f}% · KPI {avg_kpi:.1f}% · Trễ hạn {avg_late:.1f}% (Cao nhất T{best_m['thang']}: {best_m['diem_cbql']:.1f}% · Thấp nhất T{worst_m['thang']}: {worst_m['diem_cbql']:.1f}%).\n"
+        f"- 6 kỳ gần nhất: {grade_seq}"
     )
 
 

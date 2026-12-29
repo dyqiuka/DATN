@@ -25,6 +25,7 @@ export default function SummaryAIView({ initialPreset }: { initialPreset?: Summa
   const [gradeAi, setGradeAi] = useState(initialPreset?.gradeAi || "Tất cả");
   const [onlyWarn, setOnlyWarn] = useState(Boolean(initialPreset?.onlyWarn));
   const [onlyDiscipline, setOnlyDiscipline] = useState(false);
+  const [showAllAttempts, setShowAllAttempts] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [loading, setLoading] = useState(false);
   const [selectedDbRow, setSelectedDbRow] = useState<any>(null);
@@ -146,6 +147,7 @@ export default function SummaryAIView({ initialPreset }: { initialPreset?: Summa
       if (thang !== "Tất cả") params.thang = Number(thang);
       if (gradeAi !== "Tất cả") params.xep_loai_ai = gradeAi;
       if (onlyWarn) params.canh_bao = true;
+      if (showAllAttempts) params.include_history = true;
       const data = await api.listRecords(params, signal);
       if (signal?.aborted) return;
       setRecords(data);
@@ -176,7 +178,7 @@ export default function SummaryAIView({ initialPreset }: { initialPreset?: Summa
     const ctrl = new AbortController();
     fetchDb(ctrl.signal);
     return () => ctrl.abort();
-  }, [donVi, thang, gradeAi, onlyWarn]);
+  }, [donVi, thang, gradeAi, onlyWarn, showAllAttempts]);
 
   const exportCsv = (rows: any[], filename: string) => {
     if (!rows.length) return;
@@ -546,6 +548,17 @@ export default function SummaryAIView({ initialPreset }: { initialPreset?: Summa
               >
                 ⚖️ Chỉ xem Bị kỷ luật ({disciplineCount})
               </button>
+              <button
+                type="button"
+                onClick={() => setShowAllAttempts((v) => !v)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer ${
+                  showAllAttempts
+                    ? "bg-blue-600 text-white border-blue-600"
+                    : "bg-white text-slate-600 border-slate-200 hover:border-slate-300"
+                }`}
+              >
+                {showAllAttempts ? "Đang hiện cả lịch sử nộp lại" : "Hiện cả lịch sử các lần nộp"}
+              </button>
               <span className="text-[11px] text-slate-400 ml-auto hidden sm:inline">
                 Nhấp vào 1 nhân sự bên trái để xem AI Thẩm định & Biểu đồ SHAP ngay bên phải
               </span>
@@ -623,7 +636,15 @@ export default function SummaryAIView({ initialPreset }: { initialPreset?: Summa
                               </div>
                             </td>
                             <td className="px-2.5 py-2.5 text-xs whitespace-nowrap">
-                              <div className="font-medium text-slate-700">{r.ky_danh_gia}</div>
+                              <div className="font-medium text-slate-700 flex items-center gap-1">
+                                <span>{r.ky_danh_gia}</span>
+                                <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-sky-50 text-sky-700 border border-sky-200">
+                                  Lần {r.lan_danh_gia || 1}
+                                </span>
+                              </div>
+                              {r.is_latest === false && (
+                                <div className="text-[10px] font-medium text-slate-400">Bản cũ (Lịch sử)</div>
+                              )}
                               {r.created_at && (
                                 <div className="text-[10px] font-mono text-slate-400">
                                   {r.created_at}

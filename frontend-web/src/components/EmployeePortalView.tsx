@@ -91,11 +91,13 @@ export default function EmployeePortalView({ loggedInMaNv = "HC00001" }: { logge
   }, []);
 
   const loadMyRecords = async (id: string) => {
-    const all = await api.listRecords({ ma_nv: id, limit: 300 });
+    const all = await api.listRecords({ ma_nv: id, include_history: true, limit: 300 });
     const mine = all.filter((r) => r.ma_nv === id).sort(comparePeriodAsc);
     setMyHistory(mine);
-    if (mine.length > 0) {
-      const lt = mine[mine.length - 1];
+    const latestOnly = mine.filter((r) => r.is_latest !== false);
+    const sourceForLatest = latestOnly.length > 0 ? latestOnly : mine;
+    if (sourceForLatest.length > 0) {
+      const lt = sourceForLatest[sourceForLatest.length - 1];
       api.predictSingle({ ...lt, save_to_db: false }).then(setLiveAiLatest).catch(() => setLiveAiLatest(null));
       api
         .predictCounterfactual({ ...lt, save_to_db: false })
@@ -170,9 +172,10 @@ export default function EmployeePortalView({ loggedInMaNv = "HC00001" }: { logge
   };
 
   const emp = employees.find((e) => e.ma_nv === maNv);
-  const latest = myHistory.length > 0 ? myHistory[myHistory.length - 1] : null;
+  const myLatestHistory = myHistory.filter((r) => r.is_latest !== false);
+  const latest = myLatestHistory.length > 0 ? myLatestHistory[myLatestHistory.length - 1] : myHistory.length > 0 ? myHistory[myHistory.length - 1] : null;
   const chartHistory = Object.values(
-    myHistory.reduce((acc: Record<string, any>, r: any) => {
+    myLatestHistory.reduce((acc: Record<string, any>, r: any) => {
       const k = periodKey(r);
       if (!acc[k] || r.id > acc[k].id) acc[k] = r;
       return acc;
@@ -251,16 +254,17 @@ export default function EmployeePortalView({ loggedInMaNv = "HC00001" }: { logge
     }
   };
 
-  const currentCycleRec = myHistory.find(
+  const currentCycleAttempts = myHistory.filter(
     (r) =>
       Number(r.thang) === Number(cycle.thang ?? 12) &&
       Number(r.nam ?? 2026) === Number(cycle.nam ?? 2026)
   );
-  const alreadySubmittedThisCycle = Boolean(
-    currentCycleRec &&
-      currentCycleRec.trang_thai_duyet !== "Trả lại" &&
-      currentCycleRec.trang_thai_duyet !== "Lưu dự thảo"
-  );
+  const currentCycleRec =
+    currentCycleAttempts.find((r) => r.is_latest !== false) ||
+    currentCycleAttempts[currentCycleAttempts.length - 1] ||
+    null;
+  const nextAttemptNum =
+    currentCycleAttempts.reduce((m, r) => Math.max(m, Number(r.lan_danh_gia || 1)), 0) + 1;
 
   const currentGrade = latest?.xep_loai_ai || "A";
   const nextDelta = liveAiLatest?.result?.predicted_next_delta;
@@ -810,7 +814,7 @@ export default function EmployeePortalView({ loggedInMaNv = "HC00001" }: { logge
               <table className="w-full text-sm text-left tabular-nums">
                 <thead className="bg-slate-50/90 text-[11px] text-slate-500 uppercase tracking-wider sticky top-0 border-b border-slate-200/80">
                   <tr>
-                    <th className="px-4 py-2.5">Kỳ</th>
+                    <th className="px-4 py-2.5">Kỳ / Lần nộp</th>
                     <th className="px-4 py-2.5 text-right">Tự chấm</th>
                     <th className="px-4 py-2.5 text-right">CBQL chấm</th>
                     <th className="px-4 py-2.5 text-right">KPI</th>
@@ -820,28 +824,45 @@ export default function EmployeePortalView({ loggedInMaNv = "HC00001" }: { logge
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {[...myHistory].reverse().map((r) => (
-                    <tr key={r.id} className="hover:bg-slate-50/80 transition-colors">
-                      <td className="px-4 py-2.5 font-semibold text-slate-800">
-                        <div>{r.ky_danh_gia}</div>
-                        {r.created_at && (
-                          <div className="text-[10px] font-mono font-normal text-slate-400">
-                            {r.created_at}
+                  {[...myHistory].reverse().map((r) => {
+                    const isLatestRev = r.is_latest !== false;
+                    return (
+                      <tr key={r.id} className={`transition-colors ${isLatestRev ? "hover:bg-slate-50/80" : "bg-slate-50/50 text-slate-500"}`}>
+                        <td className="px-4 py-2.5 font-semibold text-slate-800">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span>{r.ky_danh_gia}</span>
+                            <span className="px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-sky-50 text-sky-700 border border-sky-200">
+                              Lần {r.lan_danh_gia || 1}
+                            </span>
+                            {isLatestRev ? (
+                              <span className="px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                Mới nhất
+                              </span>
+                            ) : (
+                              <span className="px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-slate-100 text-slate-500 border border-slate-200">
+                                Bản cũ
+                              </span>
+                            )}
                           </div>
-                        )}
-                      </td>
-                      <td className="px-4 py-2.5 text-right text-slate-600">{r.diem_tu_danh_gia}%</td>
-                      <td className="px-4 py-2.5 text-right font-bold text-slate-900">{r.diem_cbql}%</td>
-                      <td className="px-4 py-2.5 text-right text-slate-700">{r.ty_le_hoan_thanh_kpi}%</td>
-                      <td className="px-4 py-2.5 text-right text-slate-600">{r.ty_le_tre_han}%</td>
-                      <td className="px-4 py-2.5 text-center">
-                        <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold border ${GRADE_BADGE[r.xep_loai_ai] || "bg-slate-100"}`}>
-                          {r.xep_loai_ai}
-                        </span>
-                      </td>
-                      <td className="px-4 py-2.5 text-xs text-slate-600">{r.trang_thai_duyet}</td>
-                    </tr>
-                  ))}
+                          {r.created_at && (
+                            <div className="text-[10px] font-mono font-normal text-slate-400 mt-0.5">
+                              Phiếu #{r.id} · {r.created_at}
+                            </div>
+                          )}
+                        </td>
+                        <td className="px-4 py-2.5 text-right text-slate-600">{r.diem_tu_danh_gia}%</td>
+                        <td className="px-4 py-2.5 text-right font-bold text-slate-900">{r.diem_cbql}%</td>
+                        <td className="px-4 py-2.5 text-right text-slate-700">{r.ty_le_hoan_thanh_kpi}%</td>
+                        <td className="px-4 py-2.5 text-right text-slate-600">{r.ty_le_tre_han}%</td>
+                        <td className="px-4 py-2.5 text-center">
+                          <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold border ${GRADE_BADGE[r.xep_loai_ai] || "bg-slate-100"}`}>
+                            {r.xep_loai_ai}
+                          </span>
+                        </td>
+                        <td className="px-4 py-2.5 text-xs text-slate-600">{r.trang_thai_duyet}</td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -871,30 +892,25 @@ export default function EmployeePortalView({ loggedInMaNv = "HC00001" }: { logge
                 Quay lại Góc Phát triển & Lịch sử phiếu
               </button>
             </div>
-          ) : alreadySubmittedThisCycle ? (
-            <div className="apple-card rounded-2xl p-10 text-center space-y-4 bg-gradient-to-b from-emerald-50/50 to-white">
-              <div className="w-14 h-14 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-600 flex items-center justify-center mx-auto">
-                <CheckCircle2 className="w-7 h-7" />
-              </div>
-              <div className="space-y-1.5 max-w-md mx-auto">
-                <h3 className="font-display text-lg font-extrabold text-slate-900">
-                  Bạn đã hoàn tất đánh giá kỳ Tháng {cycle.thang}/{cycle.nam}
-                </h3>
-                <p className="text-sm text-slate-500 leading-relaxed">
-                  Phiếu <strong>#{currentCycleRec?.id}</strong> hiện đang ở trạng thái{" "}
-                  <strong className="text-indigo-700">{currentCycleRec?.trang_thai_duyet}</strong>{" "}
-                  (AI xếp loại <strong>{currentCycleRec?.xep_loai_ai}</strong>). Mỗi nhân sự chỉ được đánh giá 1 lần trong 1 kỳ — cổng sẽ tự mở lại nếu Quản lý trả phiếu yêu cầu chỉnh sửa hoặc khi HR mở kỳ mới.
-                </p>
-              </div>
-              <button
-                onClick={() => setTab("growth")}
-                className="inline-flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white px-5 py-2.5 rounded-lg text-xs font-semibold transition cursor-pointer"
-              >
-                Xem kết quả & Lịch sử phiếu của tôi
-              </button>
-            </div>
           ) : (
           <div className="apple-card rounded-2xl p-6 space-y-6">
+            {currentCycleRec && (
+              <div className="rounded-xl bg-sky-50 border border-sky-200 px-4 py-3 text-xs text-sky-950 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  Bạn đã nộp <strong>{currentCycleAttempts.length} lần</strong> trong kỳ Tháng {cycle.thang}/{cycle.nam}{" "}
+                  (gần nhất: <strong>Phiếu #{currentCycleRec.id} · Lần {currentCycleRec.lan_danh_gia || currentCycleAttempts.length}</strong> ·{" "}
+                  <span className="font-semibold">{currentCycleRec.trang_thai_duyet}</span>). Nộp lại sẽ được ghi nhận là{" "}
+                  <strong>Lần {nextAttemptNum}</strong> và hệ thống tự động lấy bản mới nhất để tính điểm & trình duyệt.
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setTab("growth")}
+                  className="text-sky-700 hover:text-sky-900 font-semibold underline shrink-0 cursor-pointer"
+                >
+                  Xem lịch sử các lần nộp
+                </button>
+              </div>
+            )}
             {submitErr && (
               <div className="rounded-xl bg-rose-50 border border-rose-200 px-4 py-3 text-xs font-medium text-rose-800">
                 {submitErr}
@@ -1005,12 +1021,36 @@ export default function EmployeePortalView({ loggedInMaNv = "HC00001" }: { logge
               ))}
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 items-center pt-3 border-t border-slate-100">
-              <label className="text-xs font-semibold text-slate-600 flex items-center gap-2">
-                KPI đạt được (%):
-                <input type="number" value={kpi} onChange={(e) => setKpi(Number(e.target.value))} className="w-24 border border-slate-200 rounded-lg px-3 py-2 text-sm font-mono font-bold" />
-              </label>
-              <input value={yKien} onChange={(e) => setYKien(e.target.value)} placeholder="Chia sẻ thêm với quản lý..." className="md:col-span-2 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm outline-none focus:border-indigo-500" />
+            {/* PHẦN III: NHẬN XÉT & ĐÁNH GIÁ BẰNG VĂN BẢN (BM.ĐGXLNS.01) */}
+            <div className="space-y-3 pt-4 border-t border-slate-200/80">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="text-xs font-bold uppercase tracking-wider text-blue-700">
+                    PHẦN III: NHẬN XÉT TỰ ĐÁNH GIÁ &amp; ĐỀ XUẤT HỖ TRỢ (VĂN BẢN)
+                  </div>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    Nêu ngắn gọn kết quả nổi bật, nguyên nhân nếu có đầu việc trễ hạn và hỗ trợ mong muốn từ Quản lý
+                  </p>
+                </div>
+                <label className="text-xs font-semibold text-slate-700 flex items-center gap-2 tabular-nums">
+                  KPI đạt được (%):
+                  <input
+                    type="number"
+                    min={0}
+                    max={120}
+                    value={kpi}
+                    onChange={(e) => setKpi(Math.max(0, Math.min(120, Number(e.target.value) || 0)))}
+                    className="w-20 border border-slate-200 rounded-lg px-2.5 py-1.5 text-sm font-mono font-bold text-slate-900 bg-white"
+                  />
+                </label>
+              </div>
+              <textarea
+                rows={3}
+                value={yKien}
+                onChange={(e) => setYKien(e.target.value)}
+                placeholder="Ví dụ: Kỳ này em hoàn thành đầy đủ các đầu việc trọng tâm đúng tiến độ, đề xuất Quản lý hỗ trợ thêm về..."
+                className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm text-slate-800 bg-white outline-none focus:border-blue-600 leading-relaxed"
+              />
             </div>
 
             {/* Kết quả Kiểm tra phiếu trước khi gửi (Mục 2) */}
@@ -1048,10 +1088,14 @@ export default function EmployeePortalView({ loggedInMaNv = "HC00001" }: { logge
               <button
                 onClick={handleQuickSubmit}
                 disabled={submitting}
-                className="flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 active:scale-[0.98] text-white px-6 py-3 rounded-xl text-sm font-semibold shadow-sm transition cursor-pointer"
+                className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white px-6 py-3 rounded-lg text-sm font-semibold transition cursor-pointer"
               >
                 <Rocket className="w-4 h-4" />
-                {submitting ? "Đang gửi & phân tích AI..." : "Gửi phiếu tự đánh giá ngay"}
+                {submitting
+                  ? "Đang gửi & phân tích AI..."
+                  : nextAttemptNum > 1
+                  ? `Gửi phiếu cập nhật (Lần ${nextAttemptNum})`
+                  : "Gửi phiếu tự đánh giá (Lần 1)"}
               </button>
             </div>
           </div>
@@ -1062,7 +1106,7 @@ export default function EmployeePortalView({ loggedInMaNv = "HC00001" }: { logge
               <div className="apple-card rounded-2xl p-4 bg-emerald-50/70 border-emerald-200 text-sm text-emerald-950 flex items-start gap-3">
                 <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
                 <div>
-                  Đã gửi Phiếu <strong>#{submitRes.saved_id}</strong> tới Người kiểm tra! Dự báo AI tạm tính:{" "}
+                  Đã gửi <strong>Phiếu #{submitRes.saved_id} (Lần {submitRes.lan_danh_gia || 1})</strong> tới Người kiểm tra (đã đặt làm bản mới nhất của kỳ)! Dự báo AI tạm tính:{" "}
                   <strong>Loại {submitRes.result.xep_loai_ai}</strong>. {submitRes.result.shap_summary_vi}
                 </div>
               </div>

@@ -129,6 +129,8 @@ export interface EvaluationRecord {
   y_kien_nguoi_kiem_tra?: string;
   y_kien_cbql?: string;
   trang_thai_duyet: string;
+  lan_danh_gia?: number;
+  is_latest?: boolean;
   created_at?: string;
 }
 

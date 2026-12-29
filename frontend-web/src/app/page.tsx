@@ -65,6 +65,7 @@ type NavKey =
 interface DemoAccount {
   username: string;
   password: string;
+  ma_nv?: string | null;
   displayName: string;
   title: string;
   role: RoleKey;
@@ -75,6 +76,7 @@ const DEMO_ACCOUNTS: DemoAccount[] = [
   {
     username: "cbcnv",
     password: "123456",
+    ma_nv: "HC00001",
     displayName: "Hoàng Minh Hằng (HC00001)",
     title: "Cán bộ nhân viên · Ban Đầu tư",
     role: "employee",
@@ -83,16 +85,18 @@ const DEMO_ACCOUNTS: DemoAccount[] = [
   {
     username: "quanly",
     password: "123456",
-    displayName: "Đoàn Xuân Thủy",
-    title: "Cán bộ quản lý / Trưởng bộ phận",
+    ma_nv: "EN00002",
+    displayName: "Phan Thanh Dung (EN00002)",
+    title: "Phó phòng Kỹ thuật Vận hành · CBQL (BM02)",
     role: "manager",
     shortRole: "Quản lý",
   },
   {
     username: "admin",
     password: "123456",
-    displayName: "Nguyễn Thị Lan",
-    title: "Phòng Hành chính Nhân sự (HR Admin)",
+    ma_nv: "EN00023",
+    displayName: "Đặng Văn Hùng (EN00023)",
+    title: "Phó phòng Hành chính Nhân sự · HR Admin (BM02)",
     role: "hr",
     shortRole: "HR Admin",
   },
@@ -207,6 +211,7 @@ export default function HomePage() {
             const synced: DemoAccount = {
               username: fresh.username,
               password: "",
+              ma_nv: fresh.ma_nv,
               displayName: fresh.displayName,
               title: fresh.title,
               role: fresh.role,
@@ -252,6 +257,7 @@ export default function HomePage() {
       const loggedUser: DemoAccount = {
         username: res.user.username,
         password: "",
+        ma_nv: res.user.ma_nv,
         displayName: res.user.displayName,
         title: res.user.title,
         role: res.user.role,
@@ -482,10 +488,12 @@ export default function HomePage() {
   const currentRole = ROLE_CONFIG[user.role];
   const allowedNavs = new Set<NavKey>([
     ...currentRole.menus.map((m) => m.key),
+    "portal",
     "notifications",
     "settings",
   ]);
   const activeNav: NavKey = allowedNavs.has(nav) ? nav : currentRole.defaultNav;
+  const myMaNv = user.ma_nv || (user.role === "manager" ? "EN00002" : user.role === "hr" ? "EN00023" : "HC00001");
   const fontCls = webPrefs.fontSize === "sm" ? "text-xs" : webPrefs.fontSize === "lg" ? "text-base" : "text-sm";
   const initialLetter =
     user.displayName
@@ -575,6 +583,36 @@ export default function HomePage() {
               })}
             </nav>
           </div>
+
+          {/* Cá nhân tôi — cho phép Quản lý & HR Admin tự đánh giá bản thân (Hierarchical RBAC) */}
+          {user.role !== "employee" && (
+            <div className="space-y-1.5">
+              {!webPrefs.compactSidebar && (
+                <div className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider px-2.5 mb-2">
+                  Cá nhân tôi
+                </div>
+              )}
+              <nav className="space-y-1">
+                <button
+                  onClick={() => {
+                    setNav("portal");
+                    window.scrollTo({ top: 0 });
+                  }}
+                  title={webPrefs.compactSidebar ? "Phiếu của tôi & Góc Phát triển" : undefined}
+                  className={`w-full flex items-center ${
+                    webPrefs.compactSidebar ? "justify-center px-2 py-2.5" : "gap-3 px-3 py-2"
+                  } rounded-lg text-[13px] font-medium transition cursor-pointer ${
+                    activeNav === "portal"
+                      ? "bg-blue-600 text-white"
+                      : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                  }`}
+                >
+                  <UserCheck className={`w-4 h-4 shrink-0 ${activeNav === "portal" ? "text-white" : "text-slate-400"}`} />
+                  {!webPrefs.compactSidebar && <span className="truncate">Phiếu của tôi &amp; Góc Phát triển</span>}
+                </button>
+              </nav>
+            </div>
+          )}
 
           {/* Account & Notifications */}
           <div className="space-y-1.5">
@@ -762,7 +800,7 @@ export default function HomePage() {
                 }}
               />
             )}
-            {activeNav === "portal" && <EmployeePortalView loggedInMaNv="HC00001" />}
+            {activeNav === "portal" && <EmployeePortalView key={myMaNv} loggedInMaNv={myMaNv} />}
             {activeNav === "summary" && <SummaryAIView initialPreset={summaryPreset} />}
             {activeNav === "form" && <EvaluationFormView />}
             {activeNav === "approval" && <ApprovalWorkflowView />}
@@ -777,7 +815,7 @@ export default function HomePage() {
             {activeNav === "notifications" && (
               <NotificationsView
                 role={user.role}
-                maNv="HC00001"
+                maNv={myMaNv}
                 onNavigate={(target) => {
                   const next = target as NavKey;
                   setNav(allowedNavs.has(next) ? next : currentRole.defaultNav);

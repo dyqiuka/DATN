@@ -779,55 +779,55 @@ export default function OverviewAndCopilotView({
               </div>
 
               <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3.5 flex gap-3">
-                <div className="w-9 h-9 rounded-lg bg-blue-100 text-blue-700 flex items-center justify-center shrink-0">
+                <div className="w-9 h-9 rounded-lg bg-blue-50 text-blue-700 border border-blue-200 flex items-center justify-center shrink-0">
                   <ShieldCheck className="w-4 h-4" />
                 </div>
                 <div>
                   <div className="text-xs font-bold text-slate-900">
-                    1. Chống chấm nương tay & cảm tính
+                    1. Cân bằng &amp; Chuẩn hóa xếp loại
                   </div>
-                  <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">
-                    Phát hiện chênh lệch giữa điểm CBQL chấm và thực tế KPI/trễ hạn. Đã tự động cân bằng lại{" "}
+                  <p className="text-xs text-slate-600 mt-0.5 leading-relaxed tabular-nums">
+                    AI hiệu chỉnh{" "}
                     <strong className="text-slate-900">
                       {businessImpact.adjusted.toLocaleString("vi-VN")} hồ sơ
                     </strong>{" "}
-                    (trong đó{" "}
-                    <strong className="text-red-600">
-                      {businessImpact.strictDown} ca
+                    lệch giữa điểm chấm và KPI/trễ hạn (gồm{" "}
+                    <strong className="text-blue-700">
+                      {businessImpact.strictDown} ca Loại A
                     </strong>{" "}
-                    được chấm Loại A cảm tính).
+                    cần cân lại chuẩn).
                   </p>
                 </div>
               </div>
 
               <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3.5 flex gap-3">
-                <div className="w-9 h-9 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+                <div className="w-9 h-9 rounded-lg bg-amber-50 text-amber-700 border border-amber-200 flex items-center justify-center shrink-0">
                   <AlertTriangle className="w-4 h-4" />
                 </div>
                 <div>
                   <div className="text-xs font-bold text-slate-900">
-                    2. Cảnh báo tụt phong độ & Dự báo tháng tới
+                    2. Phát hiện sớm nhóm cần hỗ trợ
                   </div>
-                  <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">
-                    Gắn cờ sớm{" "}
+                  <p className="text-xs text-slate-600 mt-0.5 leading-relaxed tabular-nums">
+                    Đánh dấu sớm{" "}
                     <strong className="text-amber-700">
-                      {businessImpact.riskCount.toLocaleString("vi-VN")} lượt nhân sự
+                      {businessImpact.riskCount.toLocaleString("vi-VN")} lượt ({businessImpact.riskPct}%)
                     </strong>{" "}
-                    có dấu hiệu sa sút ({businessImpact.riskPct}%) và dự báo KPI tháng sau để Quản lý hỗ trợ trước khi trễ tiến độ.
+                    và dự báo điểm kỳ tới để Quản lý hỗ trợ kịp thời.
                   </p>
                 </div>
               </div>
 
               <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3.5 flex gap-3">
-                <div className="w-9 h-9 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+                <div className="w-9 h-9 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center justify-center shrink-0">
                   <TrendingUp className="w-4 h-4" />
                 </div>
                 <div>
                   <div className="text-xs font-bold text-slate-900">
-                    3. Minh bạch SHAP & Lộ trình tăng hạng
+                    3. Minh bạch SHAP &amp; Lộ trình rõ ràng
                   </div>
                   <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">
-                    Mọi kết quả xếp loại đều giải thích rõ nguyên nhân bằng tiếng Việt và gợi ý con số KPI/trễ hạn cụ thể để nhân viên nâng hạng kỳ sau.
+                    Chỉ rõ yếu tố tác động và gợi ý mức KPI/trễ hạn cụ thể để nhân viên chốt cam kết kỳ tới.
                   </p>
                 </div>
               </div>

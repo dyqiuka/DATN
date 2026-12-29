@@ -122,6 +122,8 @@ class EvaluationRecord(Base):
     y_kien_nguoi_kiem_tra = Column(Text, default="")
     y_kien_cbql = Column(Text, default="")
     trang_thai_duyet = Column(String(64), default="Đã đưa vào tổng hợp")
+    lan_danh_gia = Column(Integer, default=1, nullable=False)
+    is_latest = Column(Boolean, default=True, index=True, nullable=False)
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
 
     tasks = relationship("EvaluationTaskItem", back_populates="record", cascade="all, delete-orphan")
@@ -154,6 +156,10 @@ def init_db() -> None:
         for new_col in ("y_kien_tu_danh_gia", "y_kien_nguoi_kiem_tra", "y_kien_cbql"):
             if new_col not in cols:
                 conn.exec_driver_sql(f"ALTER TABLE evaluation_records ADD COLUMN {new_col} TEXT DEFAULT ''")
+        if "lan_danh_gia" not in cols:
+            conn.exec_driver_sql("ALTER TABLE evaluation_records ADD COLUMN lan_danh_gia INTEGER DEFAULT 1")
+        if "is_latest" not in cols:
+            conn.exec_driver_sql("ALTER TABLE evaluation_records ADD COLUMN is_latest BOOLEAN DEFAULT 1")
 
         emp_cols = [row[1] for row in conn.exec_driver_sql("PRAGMA table_info(employee_profiles)").fetchall()]
         emp_migrations = {

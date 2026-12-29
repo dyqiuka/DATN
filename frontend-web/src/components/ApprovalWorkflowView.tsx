@@ -504,7 +504,7 @@ export default function ApprovalWorkflowView() {
                         </span>
                         <span className="text-slate-500 font-medium text-right">
                           CBQL: <strong className="text-slate-800">{r.diem_cbql}%</strong> ·{" "}
-                          {r.ky_danh_gia}
+                          {r.ky_danh_gia} · <span className="text-sky-700 font-semibold">Lần {r.lan_danh_gia || 1}</span>
                           {r.created_at && (
                             <span className="block text-[10px] text-slate-400 font-mono">
                               🕒 {r.created_at}
@@ -559,9 +559,12 @@ export default function ApprovalWorkflowView() {
 
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 flex-wrap">
                         <span className="font-mono text-xs font-bold text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded-md">
                           Phiếu #{selectedRec.id}
+                        </span>
+                        <span className="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-sky-50 text-sky-700 border border-sky-200">
+                          Lần {selectedRec.lan_danh_gia || 1}
                         </span>
                         <span
                           className={`text-[11px] font-semibold px-2.5 py-0.5 rounded-full border ${statusPill(

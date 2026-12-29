@@ -904,11 +904,14 @@ def list_records(
     xep_loai_ai: str | None = None,
     trang_thai: str | None = None,
     canh_bao: bool | None = None,
+    include_history: bool = Query(False),
     limit: int = Query(500, ge=1, le=3000),
     db: Session = Depends(get_db),
     current_user: AuthenticatedUser = Depends(get_current_user),
 ) -> list[dict[str, Any]]:
     q = db.query(EvaluationRecord)
+    if not include_history:
+        q = q.filter(EvaluationRecord.is_latest == True)  # noqa: E712
     if current_user.role == "employee":
         if not current_user.ma_nv:
             raise HTTPException(status_code=403, detail="Tài khoản nhân viên chưa gắn mã nhân sự hợp lệ.")
@@ -968,6 +971,8 @@ def list_records(
             "y_kien_nguoi_kiem_tra": r.y_kien_nguoi_kiem_tra or "",
             "y_kien_cbql": r.y_kien_cbql or "",
             "trang_thai_duyet": r.trang_thai_duyet,
+            "lan_danh_gia": int(r.lan_danh_gia or 1),
+            "is_latest": bool(True if r.is_latest is None else r.is_latest),
             "created_at": (
                 (r.created_at.replace(tzinfo=timezone.utc) + timedelta(hours=7)).strftime("%d/%m/%Y %H:%M")
                 if r.created_at
@@ -1018,10 +1023,26 @@ def delete_record(
     rec = db.query(EvaluationRecord).filter(EvaluationRecord.id == record_id).first()
     if not rec:
         raise HTTPException(status_code=404, detail="Không tìm thấy phiếu đánh giá.")
+    ma_nv_del, thang_del, nam_del, was_latest = rec.ma_nv, rec.thang, rec.nam, bool(rec.is_latest)
+    ho_ten_del, ky_del = rec.ho_ten, rec.ky_danh_gia
     db.delete(rec)
+    db.flush()
+    if was_latest:
+        prev_latest = (
+            db.query(EvaluationRecord)
+            .filter(
+                EvaluationRecord.ma_nv == ma_nv_del,
+                EvaluationRecord.thang == thang_del,
+                EvaluationRecord.nam == nam_del,
+            )
+            .order_by(EvaluationRecord.id.desc())
+            .first()
+        )
+        if prev_latest is not None:
+            prev_latest.is_latest = True
     db.commit()
     _invalidate_caches()
-    _append_audit(current_user.display_name, "Phiếu đánh giá", "Xóa phiếu đánh giá", f"Đã xóa Phiếu #{record_id} của {rec.ho_ten} ({rec.ma_nv}, {rec.ky_danh_gia})")
+    _append_audit(current_user.display_name, "Phiếu đánh giá", "Xóa phiếu đánh giá", f"Đã xóa Phiếu #{record_id} của {ho_ten_del} ({ma_nv_del}, {ky_del})")
     return {"id": record_id, "message": "Đã xóa phiếu đánh giá."}
 
 
@@ -1197,21 +1218,17 @@ def predict_single(
         return {"elapsed_ms": elapsed_ms, "saved_id": None, "result": res}
 
     with _SUBMIT_LOCK:
-        existing_rec = (
+        prev_recs = (
             db.query(EvaluationRecord)
             .filter(
                 EvaluationRecord.ma_nv == payload.ma_nv,
                 EvaluationRecord.thang == payload.thang,
                 EvaluationRecord.nam == payload.nam,
             )
-            .order_by(EvaluationRecord.id.desc())
-            .first()
+            .order_by(EvaluationRecord.id.asc())
+            .all()
         )
-        if existing_rec and existing_rec.trang_thai_duyet not in ("Trả lại", "Lưu dự thảo"):
-            raise HTTPException(
-                status_code=409,
-                detail=f"Nhân sự {payload.ma_nv} đã đánh giá kỳ Tháng {payload.thang}/{payload.nam} (Trạng thái: {existing_rec.trang_thai_duyet}). Mỗi nhân sự chỉ được đánh giá 1 lần trong 1 kỳ!",
-            )
+        next_attempt = max((int(r.lan_danh_gia or 1) for r in prev_recs), default=0) + 1
 
         df = pd.DataFrame([row_dict])
         results, elapsed_ms = _run_inference(df)
@@ -1258,29 +1275,38 @@ def predict_single(
             y_kien_nguoi_kiem_tra=payload.y_kien_nguoi_kiem_tra,
             y_kien_cbql=payload.y_kien_cbql,
             trang_thai_duyet=payload.trang_thai_duyet,
+            lan_danh_gia=next_attempt,
+            is_latest=True,
         )
-        if existing_rec is not None:
-            for k, v in rec_fields.items():
-                setattr(existing_rec, k, v)
-            db.query(EvaluationTaskItem).filter(EvaluationTaskItem.record_id == existing_rec.id).delete()
-            rec = existing_rec
-        else:
-            rec = EvaluationRecord(**rec_fields)
-            db.add(rec)
-            db.flush()
+        # Đánh dấu các lần nộp trước trong cùng kỳ là bản lịch sử (is_latest=False);
+        # nếu bản cũ đang chờ duyệt thì chuyển sang 'Đã thay thế' để tránh trùng lặp trong hộp thư CBQL.
+        for old_r in prev_recs:
+            old_r.is_latest = False
+            if old_r.trang_thai_duyet in ("Lưu dự thảo", "Chờ kiểm tra", "Chờ quản lý đánh giá", "Trả lại"):
+                old_r.trang_thai_duyet = "Đã thay thế"
+
+        rec = EvaluationRecord(**rec_fields)
+        db.add(rec)
+        db.flush()
         for t in payload.tasks:
             db.add(EvaluationTaskItem(record_id=rec.id, **t.model_dump()))
         db.commit()
         saved_id = rec.id
         _invalidate_caches()
         _append_audit(
-            "CBQL / HR Admin" if payload.trang_thai_duyet != "Chờ kiểm tra" else payload.ho_ten,
+            current_user.display_name,
             "Phiếu đánh giá",
-            "Lưu phiếu đánh giá mới",
-            f"Phiếu #{saved_id} – {payload.ho_ten} ({payload.ma_nv}, {row_dict['ky_danh_gia']}) · AI: Loại {res['xep_loai_ai']}",
+            f"Lưu phiếu đánh giá (Lần {next_attempt})",
+            f"Phiếu #{saved_id} – {payload.ho_ten} ({payload.ma_nv}, {row_dict['ky_danh_gia']} · Lần {next_attempt}) · AI: Loại {res['xep_loai_ai']}",
         )
 
-    return {"elapsed_ms": elapsed_ms, "saved_id": saved_id, "result": res}
+    return {
+        "elapsed_ms": elapsed_ms,
+        "saved_id": saved_id,
+        "lan_danh_gia": next_attempt,
+        "is_latest": True,
+        "result": res,
+    }
 
 
 @app.post("/predict/counterfactual")
@@ -1411,7 +1437,7 @@ def predict_batch_from_db(
     current_user: AuthenticatedUser = Depends(require_roles("manager", "hr")),
 ) -> dict[str, Any]:
     """Chạy đánh giá hàng loạt trực tiếp trên CSDL thật của công ty theo Đơn vị & Kỳ đánh giá."""
-    q = db.query(EvaluationRecord)
+    q = db.query(EvaluationRecord).filter(EvaluationRecord.is_latest == True)  # noqa: E712
     if payload.don_vi and payload.don_vi not in ("Tất cả", "ALL"):
         q = q.filter(EvaluationRecord.don_vi == payload.don_vi)
     if payload.thang is not None:
@@ -1518,7 +1544,7 @@ def ask_assistant(
         raise HTTPException(status_code=403, detail="Bạn chỉ được hỏi trợ lý về hồ sơ của chính mình.")
     rows = (
         db.query(EvaluationRecord)
-        .filter(EvaluationRecord.ma_nv == payload.ma_nv)
+        .filter(EvaluationRecord.ma_nv == payload.ma_nv, EvaluationRecord.is_latest == True)  # noqa: E712
         .order_by(EvaluationRecord.nam.asc(), EvaluationRecord.thang.asc())
         .all()
     )
@@ -1852,7 +1878,7 @@ def retrain_model(
         is_binary = True
         k_neighbors = 5
     else:
-        q = db.query(EvaluationRecord)
+        q = db.query(EvaluationRecord).filter(EvaluationRecord.is_latest == True)  # noqa: E712
         if not is_special_scenario and scope_key != "Tất cả":
             q = q.filter(EvaluationRecord.don_vi == scope_key)
         rows = q.all()
@@ -2355,8 +2381,7 @@ def build_work_draft(
         "ky_danh_gia": f"{mm}/{nam}",
         "estimated_kpi": est_kpi,
         "suggested_comment": (
-            f"Trong kỳ {mm}/{nam}, em đã hoàn thành {len(draft_tasks)} đầu việc trọng tâm tại {emp.phong_ban} "
-            f"(ước tính KPI ~{est_kpi}%). Đề xuất tiếp tục tối ưu phối hợp tiến độ cho kỳ tới."
+            f"Hoàn thành {len(draft_tasks)} đầu việc trọng tâm kỳ {mm}/{nam} tại {emp.phong_ban} (KPI ~{est_kpi}%)."
         ),
         "tasks": draft_tasks,
     }
@@ -2382,8 +2407,8 @@ def precheck_evaluation_form(
         issues.append(
             {
                 "severity": "error",
-                "title": "Chưa có đầu việc chuyên môn (Phần II)",
-                "detail": "Cần liệt kê ít nhất 1 đầu việc cụ thể để làm căn cứ tính điểm 80% Phần II.",
+                "title": "Chưa có đầu việc Phần II",
+                "detail": "Thêm tối thiểu 1 đầu việc để tính 80% điểm chuyên môn.",
             }
         )
 
@@ -2393,24 +2418,24 @@ def precheck_evaluation_form(
             issues.append(
                 {
                     "severity": "warning",
-                    "title": f"Đầu việc #{idx} mô tả còn ngắn hoặc chung chung",
-                    "detail": f"\"{desc or '(trống)'}\" — Nên ghi rõ tên sản phẩm/báo cáo hoặc kết quả đo được để Quản lý dễ xác nhận.",
+                    "title": f"Đầu việc #{idx} mô tả còn ngắn",
+                    "detail": f"\"{desc or '(trống)'}\" — Ghi rõ tên báo cáo/sản phẩm đầu ra.",
                 }
             )
         if not (t.han_ke_hoach or "").strip() or not (t.han_thuc_te or "").strip():
             issues.append(
                 {
                     "severity": "warning",
-                    "title": f"Đầu việc #{idx} thiếu Hạn KH hoặc Hạn TT",
-                    "detail": "Cần điền đủ Hạn kế hoạch và Hạn thực tế để hệ thống tính chính xác tỷ lệ đúng hạn.",
+                    "title": f"Đầu việc #{idx} thiếu Hạn KH/TT",
+                    "detail": "Điền đủ Hạn KH và Hạn TT để tính đúng tỷ lệ trễ hạn.",
                 }
             )
         if t.tre_han and int(t.diem_tu_cham) >= 4:
             issues.append(
                 {
                     "severity": "warning",
-                    "title": f"Đầu việc #{idx} có trễ hạn — gợi ý bổ sung căn cứ cho mức 4/4",
-                    "detail": "Để bảo vệ điểm số khi Quản lý xem xét, bạn nên cân nhắc điều chỉnh mức điểm phù hợp hoặc ghi rõ lý do khách quan trong phần nhận xét.",
+                    "title": f"Đầu việc #{idx} trễ hạn nhưng tự chấm 4/4",
+                    "detail": "Nên hạ xuống 2–3 hoặc ghi rõ lý do khách quan ở Phần III.",
                 }
             )
 
@@ -2418,8 +2443,8 @@ def precheck_evaluation_form(
         issues.append(
             {
                 "severity": "warning",
-                "title": "Điểm tự chấm đang cao hơn khá nhiều so với KPI kỳ này",
-                "detail": f"KPI ghi nhận {payload.kpi}% trong khi tổng tự chấm là {payload.preview_total}%. Gợi ý rà soát lại mức điểm hoặc bổ sung minh chứng kết quả để Quản lý đồng thuận nhanh hơn.",
+                "title": f"Tự chấm ({payload.preview_total}%) cao hơn KPI ({payload.kpi}%)",
+                "detail": "Rà soát lại mức điểm 1–4 hoặc bổ sung minh chứng kết quả.",
             }
         )
 
@@ -2428,8 +2453,8 @@ def precheck_evaluation_form(
         issues.append(
             {
                 "severity": "info",
-                "title": "Phần tự nhận xét có thể viết cụ thể hơn",
-                "detail": "Bổ sung 1–2 câu về thành quả nổi bật nhất hoặc hỗ trợ bạn mong muốn từ Quản lý sẽ giúp phiếu rõ ràng và ghi điểm tốt hơn.",
+                "title": "Phần III nhận xét còn ngắn",
+                "detail": "Thêm 1–2 câu về kết quả chính hoặc hỗ trợ cần từ Quản lý.",
             }
         )
 
@@ -2440,9 +2465,9 @@ def precheck_evaluation_form(
         "issue_count": len(issues),
         "issues": issues,
         "summary_vi": (
-            "Hồ sơ đã đầy đủ căn cứ, rõ ràng và nhất quán — sẵn sàng gửi duyệt!"
+            "Phiếu đầy đủ và nhất quán — sẵn sàng gửi duyệt."
             if not issues
-            else f"Gợi ý hoàn thiện {len(issues)} điểm nhỏ để phiếu thuyết phục hơn trước khi gửi."
+            else f"Có {len(issues)} mục nên bổ sung nhanh trước khi gửi."
         ),
     }
 
@@ -2482,16 +2507,16 @@ def get_manager_grading_assist(
         review_flags.append(
             {
                 "type": "text_mismatch",
-                "title": "Điểm số và nhận xét đang có độ vênh nhẹ",
-                "detail": f"Nhận xét có đề cập khó khăn ({', '.join(matched_neg[:3])}) trong khi điểm chấm đạt {rec.diem_cbql}% — gợi ý ghi thêm lý do để hồ sơ nhất quán.",
+                "title": "Điểm cao nhưng nhận xét nêu khó khăn",
+                "detail": f"Nhận xét có nhắc '{', '.join(matched_neg[:3])}' trong khi điểm đạt {rec.diem_cbql}%.",
             }
         )
     if any(w in combined_text for w in pos_words) and float(rec.ty_le_tre_han) >= 25.0:
         review_flags.append(
             {
                 "type": "task_mismatch",
-                "title": "Cần đối chiếu giữa nhận xét và tiến độ đầu việc",
-                "detail": f"Nhận xét đánh giá tiến độ tốt nhưng tỷ lệ trễ hạn ghi nhận {rec.ty_le_tre_han}% — nên xác nhận lại ngày hoàn thành thực tế.",
+                "title": "Nhận xét tốt nhưng tỷ lệ trễ hạn cao",
+                "detail": f"Trễ hạn thực tế {rec.ty_le_tre_han}% — nên xác nhận lại Hạn thực tế đầu việc.",
             }
         )
     diff_self_cbql = round(float(rec.diem_tu_danh_gia) - float(rec.diem_cbql), 1)
@@ -2499,8 +2524,8 @@ def get_manager_grading_assist(
         review_flags.append(
             {
                 "type": "gap_self_mgr",
-                "title": f"Độ chênh giữa tự đánh giá và Quản lý ({diff_self_cbql:+.1f}%)",
-                "detail": f"Nhân viên tự chấm {rec.diem_tu_danh_gia}% so với CBQL {rec.diem_cbql}% — gợi ý trao đổi ngắn để đồng thuận kỳ vọng.",
+                "title": f"Chênh Tự chấm – CBQL ({diff_self_cbql:+.1f}%)",
+                "detail": f"NV tự chấm {rec.diem_tu_danh_gia}% vs CBQL {rec.diem_cbql}% — nên trao đổi nhanh.",
             }
         )
     diff_cbql_360 = round(float(rec.diem_cbql) - float(rec.diem_360_dong_nghiep), 1)
@@ -2508,51 +2533,50 @@ def get_manager_grading_assist(
         review_flags.append(
             {
                 "type": "gap_360",
-                "title": f"Điểm Quản lý cao hơn phản hồi đồng nghiệp 360° (+{diff_cbql_360:.1f} điểm)",
-                "detail": f"CBQL chấm {rec.diem_cbql}% trong khi phản hồi phối hợp 360° là {rec.diem_360_dong_nghiep} điểm — nên tham khảo thêm góc nhìn phối hợp nhóm để kết quả khách quan hơn.",
+                "title": f"Chênh CBQL – 360° (+{diff_cbql_360:.1f} điểm)",
+                "detail": f"CBQL {rec.diem_cbql}% vs đồng nghiệp 360° {rec.diem_360_dong_nghiep}đ — nên xem thêm phối hợp nhóm.",
             }
         )
 
-    # 3. Tóm tắt ngắn gọn & Nháp nhận xét tinh tế 1 chạm cho Quản lý (càng dùng càng nhàn!)
+    # 3. Tóm tắt ngắn gọn & Nháp nhận xét 1 chạm cho Quản lý
     strengths: list[str] = []
     watchouts: list[str] = []
     if float(rec.ty_le_hoan_thanh_kpi) >= 92:
-        strengths.append(f"hoàn thành KPI tốt ({rec.ty_le_hoan_thanh_kpi}%)")
+        strengths.append(f"KPI tốt ({rec.ty_le_hoan_thanh_kpi}%)")
     if float(rec.ty_le_tre_han) <= 10:
-        strengths.append("giữ tiến độ đúng hạn rất tốt")
+        strengths.append(f"đúng hạn cao ({round(ontime_score, 1)}%)")
     if float(rec.diem_360_dong_nghiep) >= 84:
-        strengths.append(f"được đồng nghiệp đánh giá phối hợp cao ({rec.diem_360_dong_nghiep}đ)")
+        strengths.append(f"phối hợp 360° tốt ({rec.diem_360_dong_nghiep}đ)")
     if not strengths:
-        strengths.append(f"duy trì nền tảng tác phong Phần I ({rec.diem_phan_1}%)")
+        strengths.append(f"tác phong Phần I ổn ({rec.diem_phan_1}%)")
 
     if float(rec.ty_le_tre_han) >= 20:
-        watchouts.append(f"cần ưu tiên kéo giảm tỷ lệ trễ hạn ({rec.ty_le_tre_han}%)")
+        watchouts.append(f"giảm trễ hạn ({rec.ty_le_tre_han}%)")
     if float(rec.ty_le_hoan_thanh_kpi) < 85:
-        watchouts.append(f"cần tập trung đẩy chỉ số KPI ({rec.ty_le_hoan_thanh_kpi}%)")
+        watchouts.append(f"nâng KPI ({rec.ty_le_hoan_thanh_kpi}%)")
     if float(rec.diem_360_dong_nghiep) < 72:
-        watchouts.append("tăng cường phối hợp trao đổi với đồng nghiệp trong nhóm")
+        watchouts.append(f"tăng phối hợp 360° ({rec.diem_360_dong_nghiep}đ)")
     if int(rec.vi_pham_ky_luat or 0) == 1:
-        watchouts.append("rút kinh nghiệm nghiêm túc về nội quy kỷ luật")
+        watchouts.append("khắc phục kỷ luật")
 
-    summary_2line = f"Điểm sáng: {', '.join(strengths)}." + (
-        f" Điểm cần lưu ý: {', '.join(watchouts)}." if watchouts else " Các chỉ số kỳ này đồng đều và ổn định."
+    summary_2line = f"Tốt: {', '.join(strengths)}." + (
+        f" Cần chú ý: {', '.join(watchouts)}." if watchouts else " Các chỉ số đồng đều."
     )
     if watchouts:
         draft_comment = (
-            f"Ghi nhận nỗ lực của {rec.ho_ten} trong kỳ {rec.ky_danh_gia} về {', '.join(strengths)}. "
-            f"Kỳ tới cần tập trung {', '.join(watchouts)}; Quản lý sẽ hỗ trợ rà soát ưu tiên công việc cùng bạn."
+            f"Ghi nhận {', '.join(strengths)} kỳ {rec.ky_danh_gia}. "
+            f"Kỳ tới ưu tiên {', '.join(watchouts)}; QL sẽ hỗ trợ rà soát tiến độ."
         )
     else:
         draft_comment = (
-            f"Ghi nhận kết quả rất tốt của {rec.ho_ten} trong kỳ {rec.ky_danh_gia} ({', '.join(strengths)}). "
-            f"Tiếp tục phát huy phong độ ổn định để duy trì nhóm xuất sắc trong kỳ tới."
+            f"Kết quả kỳ {rec.ky_danh_gia} tốt ({', '.join(strengths)}). Duy trì phong độ kỳ tới."
         )
 
     return {
         "record_id": rec.id,
         "suggested_cbql_score": suggested_cbql,
         "current_cbql_score": rec.diem_cbql,
-        "rationale": f"Gợi ý {suggested_cbql}% dựa trên tổng hợp khách quan KPI ({rec.ty_le_hoan_thanh_kpi}%), đúng hạn ({round(ontime_score, 1)}%), 360° ({rec.diem_360_dong_nghiep}đ) và tác phong ({rec.diem_phan_1}%).",
+        "rationale": f"Gợi ý {suggested_cbql}% = KPI {rec.ty_le_hoan_thanh_kpi}% · Đúng hạn {round(ontime_score, 1)}% · 360° {rec.diem_360_dong_nghiep}đ · Phần I {rec.diem_phan_1}%.",
         "summary_vi": summary_2line,
         "draft_comment": draft_comment,
         "review_flags": review_flags,
@@ -2667,7 +2691,7 @@ def commitments_department_summary(
     done = [x for x in items if x.get("status") == "Hoàn thành"]
 
     # Lấy bản ghi mới nhất cho TẤT CẢ nhân sự trong phạm vi (không cắt ngang .limit(300))
-    q = db.query(EvaluationRecord)
+    q = db.query(EvaluationRecord).filter(EvaluationRecord.is_latest == True)  # noqa: E712
     if don_vi and don_vi not in ("Tất cả", "ALL"):
         q = q.filter(EvaluationRecord.don_vi == don_vi)
     all_rows = q.order_by(EvaluationRecord.nam.desc(), EvaluationRecord.thang.desc(), EvaluationRecord.id.desc()).all()
