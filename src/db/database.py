@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Generator
@@ -186,23 +187,11 @@ class AppKVStore(Base):
     )
 
 
-def kv_get(key: str) -> Any | None:
-    """Đọc giá trị JSON theo khóa từ bảng app_kv_store (trả None nếu chưa có)."""
-    db = SessionLocal()
-    try:
-        row = db.query(AppKVStore).filter(AppKVStore.key == key).first()
-        if not row:
-            return None
-        return json.loads(row.value_json)
-    except Exception:
-        return None
-    finally:
-        db.close()
+_KV_CACHE_LOCK = threading.Lock()
+_KV_CACHE: dict[str, Any] = {}
 
 
-def kv_set(key: str, value: Any) -> None:
-    """Ghi hoặc cập nhật giá trị JSON theo khóa vào bảng app_kv_store."""
-    payload = json.dumps(value, ensure_ascii=False)
+def _kv_write_db(key: str, payload: str) -> None:
     db = SessionLocal()
     try:
         row = db.query(AppKVStore).filter(AppKVStore.key == key).first()
@@ -212,8 +201,40 @@ def kv_set(key: str, value: Any) -> None:
         else:
             db.add(AppKVStore(key=key, value_json=payload, updated_at=datetime.now(timezone.utc)))
         db.commit()
+    except Exception:
+        db.rollback()
     finally:
         db.close()
+
+
+def kv_get(key: str) -> Any | None:
+    """Đọc giá trị JSON theo khóa từ RAM cache (0ms) hoặc bảng app_kv_store."""
+    with _KV_CACHE_LOCK:
+        if key in _KV_CACHE:
+            return json.loads(_KV_CACHE[key])
+    db = SessionLocal()
+    try:
+        row = db.query(AppKVStore).filter(AppKVStore.key == key).first()
+        if not row:
+            return None
+        with _KV_CACHE_LOCK:
+            _KV_CACHE[key] = row.value_json
+        return json.loads(row.value_json)
+    except Exception:
+        return None
+    finally:
+        db.close()
+
+
+def kv_set(key: str, value: Any, background: bool = False) -> None:
+    """Ghi hoặc cập nhật giá trị JSON vào RAM cache và bảng app_kv_store (hỗ trợ ghi nền trên Cloud DB)."""
+    payload = json.dumps(value, ensure_ascii=False)
+    with _KV_CACHE_LOCK:
+        _KV_CACHE[key] = payload
+    if background and not IS_SQLITE:
+        threading.Thread(target=_kv_write_db, args=(key, payload), daemon=True).start()
+    else:
+        _kv_write_db(key, payload)
 
 
 def init_db() -> None:

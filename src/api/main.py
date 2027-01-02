@@ -28,6 +28,7 @@ import numpy as np
 import pandas as pd
 from fastapi import Depends, FastAPI, File, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -239,7 +240,7 @@ def _append_audit(actor: str, category: str, action: str, detail: str) -> None:
                 },
             )
             logs = logs[:300]
-            kv_set("audit_logs", logs)
+            kv_set("audit_logs", logs, background=not IS_SQLITE)
             if IS_SQLITE:
                 _atomic_write_json(AUDIT_LOG_PATH, logs)
     except Exception:
@@ -259,12 +260,14 @@ class ModelState:
     cache_single: OrderedDict[str, dict[str, Any]] = OrderedDict()
     cache_sim: OrderedDict[str, dict[str, Any]] = OrderedDict()
     cache_cf: OrderedDict[str, dict[str, Any]] = OrderedDict()
+    cache_read: OrderedDict[str, Any] = OrderedDict()
     cache_demo: dict[str, Any] | None = None
 
 
 state = ModelState()
 CACHE_MAX_SIZE = 512
 SIM_CACHE_MAX_SIZE = 128
+READ_CACHE_MAX_SIZE = 64
 
 
 def _invalidate_caches() -> None:
@@ -273,6 +276,7 @@ def _invalidate_caches() -> None:
         state.cache_single.clear()
         state.cache_sim.clear()
         state.cache_cf.clear()
+        state.cache_read.clear()
         state.cache_demo = None
 
 
@@ -359,6 +363,7 @@ app = FastAPI(
 _raw_cors = os.getenv("CORS_ORIGINS", "*").strip()
 _cors_origins = ["*"] if not _raw_cors or _raw_cors == "*" else [x.strip() for x in _raw_cors.split(",") if x.strip()]
 
+app.add_middleware(GZipMiddleware, minimum_size=1000)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_cors_origins,
@@ -840,15 +845,20 @@ def list_employees(
     db: Session = Depends(get_db),
     current_user: AuthenticatedUser = Depends(get_current_user),
 ) -> list[dict[str, Any]]:
+    if current_user.role == "employee" and not current_user.ma_nv:
+        raise HTTPException(status_code=403, detail="Tài khoản nhân viên chưa gắn mã nhân sự hợp lệ.")
+    ckey = _hash_payload("employees", {"role": current_user.role, "ma_nv": current_user.ma_nv, "don_vi": don_vi})
+    cached = _cache_get(state.cache_read, ckey)
+    if cached is not None:
+        return cached
+
     q = db.query(EmployeeProfile)
     if current_user.role == "employee":
-        if not current_user.ma_nv:
-            raise HTTPException(status_code=403, detail="Tài khoản nhân viên chưa gắn mã nhân sự hợp lệ.")
         q = q.filter(EmployeeProfile.ma_nv == current_user.ma_nv)
     elif don_vi and don_vi != "Tất cả":
         q = q.filter(EmployeeProfile.don_vi == don_vi)
     emps = q.order_by(EmployeeProfile.ma_nv.asc()).all()
-    return [
+    out = [
         {
             "ma_nv": e.ma_nv,
             "ho_ten": e.ho_ten,
@@ -870,6 +880,8 @@ def list_employees(
         }
         for e in emps
     ]
+    _cache_set(state.cache_read, ckey, out, max_size=READ_CACHE_MAX_SIZE)
+    return out
 
 
 @app.post("/employees")
@@ -883,6 +895,7 @@ def create_employee(
     emp = EmployeeProfile(**payload.model_dump())
     db.add(emp)
     db.commit()
+    _invalidate_caches()
     return {"ma_nv": emp.ma_nv, "message": "Đã thêm nhân sự mới."}
 
 
@@ -908,6 +921,7 @@ def update_employee(
         for k, v in payload.model_dump(exclude={"ma_nv"}).items():
             setattr(emp, k, v)
     db.commit()
+    _invalidate_caches()
     return {"ma_nv": ma_nv, "message": "Đã cập nhật nhân sự."}
 
 
@@ -922,12 +936,13 @@ def delete_employee(
         raise HTTPException(status_code=404, detail="Không tìm thấy nhân sự.")
     db.delete(emp)
     db.commit()
-    # Dọn cam kết mồ côi liên quan trong commitments.json
+    # Dọn cam kết mồ côi liên quan
     with _JSON_LOCK:
         commits = _load_commitments_unlocked()
         pruned = [c for c in commits if c.get("ma_nv") != ma_nv]
         if len(pruned) != len(commits):
-            _atomic_write_json(COMMITMENTS_PATH, pruned)
+            _save_commitments_unlocked(pruned)
+    _invalidate_caches()
     return {"ma_nv": ma_nv, "message": "Đã xóa nhân sự."}
 
 
@@ -948,14 +963,36 @@ def list_records(
     db: Session = Depends(get_db),
     current_user: AuthenticatedUser = Depends(get_current_user),
 ) -> list[dict[str, Any]]:
-    q = db.query(EvaluationRecord)
-    if not include_history:
-        q = q.filter(EvaluationRecord.is_latest == True)  # noqa: E712
     if current_user.role == "employee":
         if not current_user.ma_nv:
             raise HTTPException(status_code=403, detail="Tài khoản nhân viên chưa gắn mã nhân sự hợp lệ.")
         if ma_nv and ma_nv.strip() and ma_nv.strip() != current_user.ma_nv:
             raise HTTPException(status_code=403, detail="Bạn chỉ được phép xem hồ sơ đánh giá của chính mình.")
+
+    ckey = _hash_payload(
+        "records",
+        {
+            "role": current_user.role,
+            "u_ma_nv": current_user.ma_nv if current_user.role == "employee" else None,
+            "ma_nv": ma_nv,
+            "don_vi": don_vi,
+            "phong_ban": phong_ban,
+            "thang": thang,
+            "xep_loai_ai": xep_loai_ai,
+            "trang_thai": trang_thai,
+            "canh_bao": canh_bao,
+            "include_history": include_history,
+            "limit": limit,
+        },
+    )
+    cached = _cache_get(state.cache_read, ckey)
+    if cached is not None:
+        return cached
+
+    q = db.query(EvaluationRecord)
+    if not include_history:
+        q = q.filter(EvaluationRecord.is_latest == True)  # noqa: E712
+    if current_user.role == "employee":
         q = q.filter(EvaluationRecord.ma_nv == current_user.ma_nv)
     elif ma_nv and ma_nv.strip():
         q = q.filter(EvaluationRecord.ma_nv == ma_nv.strip())
@@ -973,7 +1010,7 @@ def list_records(
         q = q.filter(EvaluationRecord.canh_bao_phong_do == canh_bao)
 
     rows = q.order_by(EvaluationRecord.id.desc()).limit(limit).all()
-    return [
+    out = [
         {
             "id": r.id,
             "ma_nv": r.ma_nv,
@@ -1020,6 +1057,8 @@ def list_records(
         }
         for r in rows
     ]
+    _cache_set(state.cache_read, ckey, out, max_size=READ_CACHE_MAX_SIZE)
+    return out
 
 
 @app.get("/records/{record_id}/tasks")
@@ -2701,6 +2740,7 @@ def create_commitment(
         }
         items.append(new_item)
         _save_commitments_unlocked(items)
+    _invalidate_caches()
     _append_audit(
         emp.ho_ten,
         "Cam kết cải thiện",
@@ -2727,6 +2767,7 @@ def update_commitment_status(
                         raise HTTPException(status_code=403, detail="Bạn chỉ được cập nhật cam kết của chính mình.")
                 x["status"] = payload.status
                 _save_commitments_unlocked(items)
+                _invalidate_caches()
                 return x
     raise HTTPException(status_code=404, detail="Không tìm thấy cam kết.")
 
@@ -2738,6 +2779,10 @@ def commitments_department_summary(
     current_user: AuthenticatedUser = Depends(require_roles("manager", "hr")),
 ) -> dict[str, Any]:
     """Mục 6: Tổng hợp cam kết chưa hoàn thành, khó khăn chung và nhu cầu đào tạo theo từng cặp (Công ty, Phòng ban)."""
+    ckey = _hash_payload("commitments_summary", {"don_vi": don_vi})
+    cached = _cache_get(state.cache_read, ckey)
+    if cached is not None:
+        return cached
     items = _load_commitments()
     if don_vi and don_vi not in ("Tất cả", "ALL"):
         items = [x for x in items if x.get("don_vi") == don_vi]
@@ -2812,9 +2857,11 @@ def commitments_department_summary(
         dept_list.append(d)
     dept_list.sort(key=lambda x: (x["late_issue"] + x["kpi_issue"] + x["collab_issue"], x["pending_commitments"]), reverse=True)
 
-    return {
+    res = {
         "total_commitments": len(items),
         "pending_count": len(pending),
         "done_count": len(done),
         "departments": dept_list,
     }
+    _cache_set(state.cache_read, ckey, res, max_size=READ_CACHE_MAX_SIZE)
+    return res
