@@ -39,5 +39,5 @@ except Exception:
 
 
 if __name__ == "__main__":
-    port = int(os.environ.get("PORT", "7860"))
-    uvicorn.run(app, host="0.0.0.0", port=port)
+    # Cố định cổng 7860 theo chuẩn Hugging Face Spaces (tránh biến môi trường PORT=7861 nội bộ của ZeroGPU)
+    uvicorn.run(app, host="0.0.0.0", port=7860)
