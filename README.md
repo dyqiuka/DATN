@@ -1,3 +1,13 @@
+---
+title: HR-Insight AI API
+emoji: 📊
+colorFrom: blue
+colorTo: indigo
+sdk: docker
+app_port: 7860
+pinned: false
+---
+
 # HR-Insight AI
 
 **Hệ thống AI Hỗ trợ Đánh giá Định kỳ Chất lượng Nhân sự Doanh nghiệp (Explainable People Analytics)**

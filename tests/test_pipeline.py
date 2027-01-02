@@ -828,3 +828,44 @@ def test_wave6_bm01_math_lower_boundary_p1_max_cbql_min():
             with SessionLocal() as db:
                 db.query(EvaluationRecord).filter(EvaluationRecord.id == rec_id).delete()
                 db.commit()
+
+
+def test_cloud_database_url_normalization():
+    """Plan A Cloud DB: Chuẩn hóa chuỗi postgres:// -> postgresql:// và fallback SQLite cục bộ."""
+    from src.db.database import normalize_database_url
+
+    assert normalize_database_url(None).startswith("sqlite:///")
+    assert normalize_database_url("   ").startswith("sqlite:///")
+    assert (
+        normalize_database_url("postgres://user:pass@ep-demo.neon.tech/neondb?sslmode=require")
+        == "postgresql://user:pass@ep-demo.neon.tech/neondb?sslmode=require"
+    )
+    assert (
+        normalize_database_url("postgresql://user:pass@host:5432/db")
+        == "postgresql://user:pass@host:5432/db"
+    )
+
+
+def test_cloud_kv_store_persistence_and_health_db_field():
+    """Plan A Cloud DB: Kiểm chứng AppKVStore đọc/ghi bền vững trong DB và /health báo đúng loại DB."""
+    from src.db.database import AppKVStore, SessionLocal, kv_get, kv_set
+
+    test_key = "_pytest_kv_roundtrip"
+    try:
+        kv_set(test_key, {"ok": True, "items": [1, 2, 3], "note": "Bền vững trên PostgreSQL"})
+        loaded = kv_get(test_key)
+        assert loaded == {"ok": True, "items": [1, 2, 3], "note": "Bền vững trên PostgreSQL"}
+
+        with TestClient(app) as client:
+            r_root = client.get("/")
+            assert r_root.status_code == 200
+            assert r_root.json()["database"] in ("sqlite", "postgresql")
+
+            r_health = client.get("/health")
+            assert r_health.status_code == 200
+            assert r_health.json()["status"] == "ok"
+            assert r_health.json()["database"] in ("sqlite", "postgresql")
+    finally:
+        with SessionLocal() as db:
+            db.query(AppKVStore).filter(AppKVStore.key == test_key).delete()
+            db.commit()

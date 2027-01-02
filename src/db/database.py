@@ -1,30 +1,55 @@
 """
-Cơ sở dữ liệu SQLite (SQLAlchemy) cho hệ thống HR-Insight AI.
+Cơ sở dữ liệu SQLAlchemy (hỗ trợ kép: PostgreSQL Cloud qua DATABASE_URL và SQLite cục bộ).
 
 Bao gồm đầy đủ các bảng nghiệp vụ của hệ thống đánh giá nhân sự doanh nghiệp:
 1. evaluation_criteria: Quản trị tiêu chí đánh giá (Thêm/Sửa/Xóa động)
 2. employee_profiles: Hồ sơ nhân sự & cấu trúc đơn vị/phòng ban (Thêm/Sửa/Xóa)
 3. evaluation_records: Phiếu đánh giá định kỳ 12 tháng + kết quả AI & SHAP
 4. evaluation_task_items: Chi tiết các đầu việc chuyên môn Phần II trong từng phiếu
+5. app_kv_store: Kho lưu trữ cấu hình bền vững (kỳ đánh giá, audit logs, cam kết) trên Cloud DB
 """
 
 from __future__ import annotations
 
 import json
+import os
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Generator
+from typing import Any, Generator
 
 import pandas as pd
-from sqlalchemy import Boolean, Column, DateTime, Float, ForeignKey, Integer, String, Text, create_engine
+from sqlalchemy import Boolean, Column, DateTime, Float, ForeignKey, Integer, String, Text, create_engine, inspect
 from sqlalchemy.orm import Session, declarative_base, relationship, sessionmaker
 
 ROOT_DIR = Path(__file__).resolve().parents[2]
 DB_PATH = ROOT_DIR / "data" / "hr_insight.db"
 PROCESSED_CSV = ROOT_DIR / "data" / "processed" / "hr_eval_12months_processed.csv"
 
-DATABASE_URL = f"sqlite:///{DB_PATH.as_posix()}"
-engine = create_engine(DATABASE_URL, connect_args={"check_same_thread": False})
+
+def normalize_database_url(raw_url: str | None) -> str:
+    """Chuẩn hóa chuỗi kết nối DB (tự đổi postgres:// -> postgresql:// cho SQLAlchemy 2)."""
+    cleaned = (raw_url or "").strip()
+    if not cleaned:
+        return f"sqlite:///{DB_PATH.as_posix()}"
+    if cleaned.startswith("postgres://"):
+        return "postgresql://" + cleaned[len("postgres://") :]
+    return cleaned
+
+
+DATABASE_URL = normalize_database_url(os.getenv("DATABASE_URL"))
+IS_SQLITE = DATABASE_URL.startswith("sqlite")
+
+if IS_SQLITE:
+    engine = create_engine(DATABASE_URL, connect_args={"check_same_thread": False})
+else:
+    engine = create_engine(
+        DATABASE_URL,
+        pool_pre_ping=True,
+        pool_recycle=300,
+        pool_size=5,
+        max_overflow=10,
+    )
+
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
 
@@ -147,34 +172,87 @@ class EvaluationTaskItem(Base):
     record = relationship("EvaluationRecord", back_populates="tasks")
 
 
-def init_db() -> None:
-    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    Base.metadata.create_all(bind=engine)
-    # Bảo đảm tương thích khi nâng cấp từ bản DB cũ
-    with engine.begin() as conn:
-        cols = [row[1] for row in conn.exec_driver_sql("PRAGMA table_info(evaluation_records)").fetchall()]
-        for new_col in ("y_kien_tu_danh_gia", "y_kien_nguoi_kiem_tra", "y_kien_cbql"):
-            if new_col not in cols:
-                conn.exec_driver_sql(f"ALTER TABLE evaluation_records ADD COLUMN {new_col} TEXT DEFAULT ''")
-        if "lan_danh_gia" not in cols:
-            conn.exec_driver_sql("ALTER TABLE evaluation_records ADD COLUMN lan_danh_gia INTEGER DEFAULT 1")
-        if "is_latest" not in cols:
-            conn.exec_driver_sql("ALTER TABLE evaluation_records ADD COLUMN is_latest BOOLEAN DEFAULT 1")
+class AppKVStore(Base):
+    """Lưu cấu hình kỳ đánh giá, nhật ký kiểm toán & cam kết trực tiếp trong DB để không mất khi container restart."""
 
-        emp_cols = [row[1] for row in conn.exec_driver_sql("PRAGMA table_info(employee_profiles)").fetchall()]
-        emp_migrations = {
-            "gioi_tinh": "TEXT DEFAULT 'Nam'",
-            "ngay_sinh": "TEXT DEFAULT '1995-05-15'",
-            "email": "TEXT DEFAULT ''",
-            "so_dien_thoai": "TEXT DEFAULT ''",
-            "ngay_vao_lam": "TEXT DEFAULT '2023-03-01'",
-            "chuc_danh": "TEXT DEFAULT 'Chuyên viên'",
-            "trinh_do": "TEXT DEFAULT 'Đại học'",
-            "trang_thai_lam_viec": "TEXT DEFAULT 'Đang làm việc'",
-        }
-        for col_name, col_def in emp_migrations.items():
-            if col_name not in emp_cols:
-                conn.exec_driver_sql(f"ALTER TABLE employee_profiles ADD COLUMN {col_name} {col_def}")
+    __tablename__ = "app_kv_store"
+
+    key = Column(String(64), primary_key=True, index=True)
+    value_json = Column(Text, nullable=False, default="{}")
+    updated_at = Column(
+        DateTime,
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+    )
+
+
+def kv_get(key: str) -> Any | None:
+    """Đọc giá trị JSON theo khóa từ bảng app_kv_store (trả None nếu chưa có)."""
+    db = SessionLocal()
+    try:
+        row = db.query(AppKVStore).filter(AppKVStore.key == key).first()
+        if not row:
+            return None
+        return json.loads(row.value_json)
+    except Exception:
+        return None
+    finally:
+        db.close()
+
+
+def kv_set(key: str, value: Any) -> None:
+    """Ghi hoặc cập nhật giá trị JSON theo khóa vào bảng app_kv_store."""
+    payload = json.dumps(value, ensure_ascii=False)
+    db = SessionLocal()
+    try:
+        row = db.query(AppKVStore).filter(AppKVStore.key == key).first()
+        if row:
+            row.value_json = payload
+            row.updated_at = datetime.now(timezone.utc)
+        else:
+            db.add(AppKVStore(key=key, value_json=payload, updated_at=datetime.now(timezone.utc)))
+        db.commit()
+    finally:
+        db.close()
+
+
+def init_db() -> None:
+    if IS_SQLITE:
+        DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    Base.metadata.create_all(bind=engine)
+    # Bảo đảm tương thích khi nâng cấp từ bản DB cũ (hỗ trợ cả SQLite & PostgreSQL)
+    inspector = inspect(engine)
+    existing_tables = set(inspector.get_table_names())
+    default_true = "1" if IS_SQLITE else "TRUE"
+
+    with engine.begin() as conn:
+        if "evaluation_records" in existing_tables:
+            cols = {c["name"] for c in inspector.get_columns("evaluation_records")}
+            for new_col in ("y_kien_tu_danh_gia", "y_kien_nguoi_kiem_tra", "y_kien_cbql"):
+                if new_col not in cols:
+                    conn.exec_driver_sql(f"ALTER TABLE evaluation_records ADD COLUMN {new_col} TEXT DEFAULT ''")
+            if "lan_danh_gia" not in cols:
+                conn.exec_driver_sql("ALTER TABLE evaluation_records ADD COLUMN lan_danh_gia INTEGER DEFAULT 1")
+            if "is_latest" not in cols:
+                conn.exec_driver_sql(
+                    f"ALTER TABLE evaluation_records ADD COLUMN is_latest BOOLEAN DEFAULT {default_true}"
+                )
+
+        if "employee_profiles" in existing_tables:
+            emp_cols = {c["name"] for c in inspector.get_columns("employee_profiles")}
+            emp_migrations = {
+                "gioi_tinh": "TEXT DEFAULT 'Nam'",
+                "ngay_sinh": "TEXT DEFAULT '1995-05-15'",
+                "email": "TEXT DEFAULT ''",
+                "so_dien_thoai": "TEXT DEFAULT ''",
+                "ngay_vao_lam": "TEXT DEFAULT '2023-03-01'",
+                "chuc_danh": "TEXT DEFAULT 'Chuyên viên'",
+                "trinh_do": "TEXT DEFAULT 'Đại học'",
+                "trang_thai_lam_viec": "TEXT DEFAULT 'Đang làm việc'",
+            }
+            for col_name, col_def in emp_migrations.items():
+                if col_name not in emp_cols:
+                    conn.exec_driver_sql(f"ALTER TABLE employee_profiles ADD COLUMN {col_name} {col_def}")
 
 
 def get_db() -> Generator[Session, None, None]:

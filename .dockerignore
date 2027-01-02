@@ -1,0 +1,25 @@
+# Loại trừ các thư mục không cần thiết khỏi Docker image Backend
+.git/
+.gitignore
+.pytest_cache/
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.log
+.env
+.env.*
+
+# Frontend chạy riêng trên Vercel
+frontend-web/
+node_modules/
+.next/
+out/
+
+# Không đóng gói DB SQLite local và tài liệu báo cáo vào image
+data/hr_insight.db
+catboost_info/
+tests/
+*.pptx
+*.docx
+*.pdf

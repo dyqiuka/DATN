@@ -43,11 +43,14 @@ from src.api.auth import (
 from src.assistant.copilot import answer_hr_question
 from src.data.generate_dataset import CATEGORICAL_FEATURES, FEATURE_COLUMNS, NUMERIC_FEATURES
 from src.db.database import (
+    IS_SQLITE,
     EmployeeProfile,
     EvaluationCriterion,
     EvaluationRecord,
     EvaluationTaskItem,
     get_db,
+    kv_get,
+    kv_set,
     seed_database_if_empty,
 )
 from src.ml.advanced_ai import (
@@ -156,11 +159,19 @@ def _reconcile_bm01_scores(
 
 def _load_cycle_config() -> dict[str, Any]:
     with _JSON_LOCK:
+        db_val = kv_get("evaluation_cycle")
+        if isinstance(db_val, dict):
+            return {**DEFAULT_CYCLE_CONFIG, **db_val}
         if CYCLE_CONFIG_PATH.exists():
             try:
                 with open(CYCLE_CONFIG_PATH, "r", encoding="utf-8") as f:
                     data = json.load(f)
-                return {**DEFAULT_CYCLE_CONFIG, **data}
+                merged = {**DEFAULT_CYCLE_CONFIG, **data}
+                try:
+                    kv_set("evaluation_cycle", merged)
+                except Exception:
+                    pass
+                return merged
             except Exception:
                 pass
     return dict(DEFAULT_CYCLE_CONFIG)
@@ -169,7 +180,9 @@ def _load_cycle_config() -> dict[str, Any]:
 def _save_cycle_config(cfg: dict[str, Any]) -> dict[str, Any]:
     with _JSON_LOCK:
         merged = {**DEFAULT_CYCLE_CONFIG, **cfg}
-        _atomic_write_json(CYCLE_CONFIG_PATH, merged)
+        kv_set("evaluation_cycle", merged)
+        if IS_SQLITE:
+            _atomic_write_json(CYCLE_CONFIG_PATH, merged)
         return merged
 
 
@@ -177,11 +190,18 @@ AUDIT_LOG_PATH = ROOT_DIR / "data" / "audit_logs.json"
 
 
 def _load_audit_logs_unlocked() -> list[dict[str, Any]]:
+    db_val = kv_get("audit_logs")
+    if isinstance(db_val, list):
+        return db_val
     if AUDIT_LOG_PATH.exists():
         try:
             with open(AUDIT_LOG_PATH, "r", encoding="utf-8") as f:
                 data = json.load(f)
             if isinstance(data, list):
+                try:
+                    kv_set("audit_logs", data[:300])
+                except Exception:
+                    pass
                 return data
         except Exception:
             pass
@@ -219,7 +239,9 @@ def _append_audit(actor: str, category: str, action: str, detail: str) -> None:
                 },
             )
             logs = logs[:300]
-            _atomic_write_json(AUDIT_LOG_PATH, logs)
+            kv_set("audit_logs", logs)
+            if IS_SQLITE:
+                _atomic_write_json(AUDIT_LOG_PATH, logs)
     except Exception:
         pass
 
@@ -334,9 +356,12 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+_raw_cors = os.getenv("CORS_ORIGINS", "*").strip()
+_cors_origins = ["*"] if not _raw_cors or _raw_cors == "*" else [x.strip() for x in _raw_cors.split(",") if x.strip()]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=_cors_origins,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -667,9 +692,23 @@ def get_ablation_benchmark(
         return json.load(f)
 
 
+@app.get("/")
+def root_info() -> dict[str, str]:
+    return {
+        "service": "HR-Insight AI API",
+        "status": "ok",
+        "database": "sqlite" if IS_SQLITE else "postgresql",
+        "docs": "/docs",
+    }
+
+
 @app.get("/health")
 def health_check() -> dict[str, str]:
-    return {"status": "ok", "model": state.metadata.get("best_model", "not_loaded")}
+    return {
+        "status": "ok",
+        "model": state.metadata.get("best_model", "not_loaded"),
+        "database": "sqlite" if IS_SQLITE else "postgresql",
+    }
 
 
 @app.get("/settings/cycle")
@@ -2276,11 +2315,20 @@ COMMITMENTS_PATH = ROOT_DIR / "data" / "commitments.json"
 
 
 def _load_commitments_unlocked() -> list[dict[str, Any]]:
+    db_val = kv_get("commitments")
+    if isinstance(db_val, list):
+        return db_val
     if not COMMITMENTS_PATH.exists():
         return []
     try:
         data = json.loads(COMMITMENTS_PATH.read_text(encoding="utf-8"))
-        return data if isinstance(data, list) else []
+        if isinstance(data, list):
+            try:
+                kv_set("commitments", data)
+            except Exception:
+                pass
+            return data
+        return []
     except Exception:
         return []
 
@@ -2290,9 +2338,15 @@ def _load_commitments() -> list[dict[str, Any]]:
         return _load_commitments_unlocked()
 
 
+def _save_commitments_unlocked(items: list[dict[str, Any]]) -> None:
+    kv_set("commitments", items)
+    if IS_SQLITE:
+        _atomic_write_json(COMMITMENTS_PATH, items)
+
+
 def _save_commitments(items: list[dict[str, Any]]) -> None:
     with _JSON_LOCK:
-        _atomic_write_json(COMMITMENTS_PATH, items)
+        _save_commitments_unlocked(items)
 
 
 @app.get("/assistant/draft/{ma_nv}")
@@ -2646,7 +2700,7 @@ def create_commitment(
             "created_at": now_vn,
         }
         items.append(new_item)
-        _atomic_write_json(COMMITMENTS_PATH, items)
+        _save_commitments_unlocked(items)
     _append_audit(
         emp.ho_ten,
         "Cam kết cải thiện",
@@ -2672,7 +2726,7 @@ def update_commitment_status(
                     if not current_user.ma_nv or x.get("ma_nv") != current_user.ma_nv:
                         raise HTTPException(status_code=403, detail="Bạn chỉ được cập nhật cam kết của chính mình.")
                 x["status"] = payload.status
-                _atomic_write_json(COMMITMENTS_PATH, items)
+                _save_commitments_unlocked(items)
                 return x
     raise HTTPException(status_code=404, detail="Không tìm thấy cam kết.")
 
