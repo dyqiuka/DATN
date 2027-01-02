@@ -31,8 +31,8 @@ Kiến trúc triển khai Production hoàn toàn miễn phí cho **HR-Insight AI
 2. Điền thông tin:
    - **Space name:** `hr-insight-ai-api`
    - **License:** `mit`
-   - **Select the Space SDK:** chọn **Docker** → chọn template **Blank**.
-   - **Space hardware:** giữ nguyên **CPU basic · 2 vCPU · 16 GB · FREE**.
+   - **Select the Space SDK:** chọn **Gradio** → chọn template **Blank** *(hoàn toàn miễn phí, không cần gói Paid như Docker; file `app.py` tự chạy FastAPI ở cổng 7860)*.
+   - **Space hardware:** chọn **CPU Basic** *(2 vCPU · 16 GB RAM · FREE)*.
    - **Visibility:** chọn **Public** (để Frontend Vercel gọi API tự do).
    - Bấm **Create Space**.
 3. Vào tab **Settings → Variables and secrets → New secret** và thêm **2 Secret bắt buộc**:
