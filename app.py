@@ -1,5 +1,5 @@
 """
-Entry point triển khai Backend FastAPI lên Hugging Face Spaces (Gradio SDK Free — 2 vCPU / 16GB RAM).
+Entry point triển khai Backend FastAPI lên Hugging Face Spaces (Gradio + ZeroGPU Free).
 Giữ nguyên toàn bộ đường dẫn REST API (/health, /api/login, /predict/*, /records, /forms/*, /docs).
 """
 
@@ -9,7 +9,33 @@ import os
 
 import uvicorn
 
-from src.api.main import app
+try:
+    import spaces  # type: ignore
+
+    @spaces.GPU
+    def _zerogpu_ready() -> str:
+        return "HR-Insight AI Ready"
+except Exception:
+    def _zerogpu_ready() -> str:
+        return "HR-Insight AI Ready"
+
+from src.api.main import app as fastapi_app
+
+try:
+    import gradio as gr  # type: ignore
+
+    with gr.Blocks(title="HR-Insight AI API") as _status_ui:
+        gr.Markdown(
+            "## HR-Insight AI API\n"
+            "Backend FastAPI + PostgreSQL đang hoạt động. Kiểm tra `/health` hoặc mở `/docs`."
+        )
+        _btn = gr.Button("Kiểm tra")
+        _out = gr.Textbox(label="Trạng thái")
+        _btn.click(fn=_zerogpu_ready, outputs=_out)
+
+    app = gr.mount_gradio_app(fastapi_app, _status_ui, path="/ui")
+except Exception:
+    app = fastapi_app
 
 
 if __name__ == "__main__":
